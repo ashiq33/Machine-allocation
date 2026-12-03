@@ -150,13 +150,20 @@ for each row execute procedure public.handle_new_user();
 insert into public.profiles (id, full_name, email, role)
 select
   u.id,
-  coalesce(u.raw_user_meta_data->>'full_name', split_part(coalesce(u.email,''), '@', 1), 'User'),
+  coalesce(nullif(u.raw_user_meta_data->>'full_name',''), nullif(split_part(coalesce(u.email,''), '@', 1), ''), 'User'),
   u.email,
-  'user'
+  case
+    when u.id = 'bceb49be-2ec3-4e7a-94ad-17422bd97882'::uuid or lower(u.email) = 'ashiq@admin.com' then 'admin'
+    else 'user'
+  end
 from auth.users u
 on conflict (id) do update
   set email = excluded.email,
-      full_name = excluded.full_name;
+      full_name = excluded.full_name,
+      role = case
+        when public.profiles.id = 'bceb49be-2ec3-4e7a-94ad-17422bd97882'::uuid or lower(excluded.email) = 'ashiq@admin.com' then 'admin'
+        else public.profiles.role
+      end;
 
 alter table public.profiles enable row level security;
 alter table public.daily_reports enable row level security;
@@ -288,62 +295,6 @@ create policy "audit_logs_admin_insert"
 on public.audit_logs for insert to authenticated
 with check (public.current_app_role() = 'admin');
 
--- Assign the three known application accounts by BOTH Auth UUID and email.
--- Matching both values prevents accidentally granting a role to a different account.
-update public.profiles
-set role = 'user'
-where id = 'ce3dbe0e-3e02-4dd1-acf0-8eb274a46262'::uuid
-  and lower(email) = lower('user@user.com');
-
-update public.profiles
-set role = 'admin'
-where id = '298bbd7e-b23c-4a6e-b8a1-9847e934bab8'::uuid
-  and lower(email) = lower('ashiqshahariar@gmail.com');
-
-update public.profiles
-set role = 'boss'
-where id = '08a443fe-9cb9-462e-aae2-1705e1241117'::uuid
-  and lower(email) = lower('ashiqshahariar003@gmail.com');
-
--- Fail clearly if any supplied UID/email pair does not match exactly one profile.
-do $$
-declare
-  user_matches integer;
-  admin_matches integer;
-  boss_matches integer;
-begin
-  select count(*) into user_matches from public.profiles
-    where id = 'ce3dbe0e-3e02-4dd1-acf0-8eb274a46262'::uuid
-      and lower(email) = lower('user@user.com') and role = 'user';
-  select count(*) into admin_matches from public.profiles
-    where id = '298bbd7e-b23c-4a6e-b8a1-9847e934bab8'::uuid
-      and lower(email) = lower('ashiqshahariar@gmail.com') and role = 'admin';
-  select count(*) into boss_matches from public.profiles
-    where id = '08a443fe-9cb9-462e-aae2-1705e1241117'::uuid
-      and lower(email) = lower('ashiqshahariar003@gmail.com') and role = 'boss';
-
-  if user_matches <> 1 then
-    raise exception 'User profile mismatch: expected UID ce3dbe0e-3e02-4dd1-acf0-8eb274a46262 with user@user.com';
-  end if;
-  if admin_matches <> 1 then
-    raise exception 'Admin profile mismatch: expected UID 298bbd7e-b23c-4a6e-b8a1-9847e934bab8 with ashiqshahariar@gmail.com';
-  end if;
-  if boss_matches <> 1 then
-    raise exception 'Boss profile mismatch: expected UID 08a443fe-9cb9-462e-aae2-1705e1241117 with ashiqshahariar003@gmail.com';
-  end if;
-end;
-$$;
-
--- Verify the final assignments in SQL Editor results.
-select id, email, role
-from public.profiles
-where id in (
-  'ce3dbe0e-3e02-4dd1-acf0-8eb274a46262'::uuid,
-  '298bbd7e-b23c-4a6e-b8a1-9847e934bab8'::uuid,
-  '08a443fe-9cb9-462e-aae2-1705e1241117'::uuid
-)
-order by case role when 'admin' then 1 when 'boss' then 2 else 3 end;
-
 
 -- =====================================================================================================
 -- PRODUCTION PLANNING & MACHINE ALLOCATION MODULE
@@ -351,18 +302,18 @@ order by case role when 'admin' then 1 when 'boss' then 2 else 3 end;
 -- tables above). Roles come from public.profiles.role: admin, boss, user.
 --   admin : everything (upload, confirm, change machines, manage machines/users)
 --   boss  : view everything, edit machine allocation / schedule, export (cannot upload or confirm)
---   user  : upload + process + change machines, but only on plans they created
+--   user  : upload + process + change machines, but only on plans they created (or all if app_settings allows)
 -- =====================================================================================================
 
 create table if not exists public.machine_master (
   machine_no integer primary key,
-  bar_gauge text not null,               -- e.g. '2BAR 28G'
-  gauge text not null,                   -- e.g. '28G'
-  bars text not null default '',         -- e.g. '2BAR'
-  avail_days numeric,                    -- optional per-machine override of available days in the month
-  efficiency numeric,                    -- optional per-machine efficiency override (1 = 100%)
+  bar_gauge text not null,
+  gauge text not null,
+  bars text not null default '',
+  avail_days numeric,
+  efficiency numeric,
   active boolean not null default true,
-  sort_order integer not null,           -- order of the workbook's Machines sheet (decides tie-breaks)
+  sort_order integer not null,
   updated_at timestamptz not null default now()
 );
 
@@ -381,10 +332,10 @@ create table if not exists public.monthly_plans (
   title text not null default '',
   status text not null default 'draft' check (status in ('draft','confirmed','archived')),
   version integer not null default 1,
-  params jsonb not null default '{}'::jsonb,      -- the workbook's Parameters sheet
+  params jsonb not null default '{}'::jsonb,
   settings jsonb not null default '{}'::jsonb,
-  machines jsonb not null default '[]'::jsonb,    -- machine snapshot used for this plan
-  summary jsonb not null default '{}'::jsonb,     -- totals shown on the history page
+  machines jsonb not null default '[]'::jsonb,
+  summary jsonb not null default '{}'::jsonb,
   created_by uuid references public.profiles(id),
   updated_by uuid references public.profiles(id),
   confirmed_by uuid references public.profiles(id),
@@ -400,7 +351,7 @@ create table if not exists public.production_uploads (
   kind text not null check (kind in ('orders','rates','poko','progress')),
   file_name text not null,
   row_count integer not null default 0,
-  payload jsonb not null,                          -- the parsed rows of the uploaded sheet (original upload review)
+  payload jsonb not null,
   uploaded_by uuid references public.profiles(id),
   uploaded_at timestamptz not null default now()
 );
@@ -419,7 +370,7 @@ create table if not exists public.production_orders (
   rate_16h numeric,
   priority numeric,
   due_date date,
-  locked_machine_no integer references public.machine_master(machine_no),  -- MANUAL machine (separate from automatic)
+  locked_machine_no integer references public.machine_master(machine_no),
   sort_key_override numeric,
   sched_start date,
   sched_end date,
@@ -431,8 +382,8 @@ create table if not exists public.machine_allocations (
   id uuid primary key default gen_random_uuid(),
   plan_id uuid not null references public.monthly_plans(id) on delete cascade,
   order_id uuid not null references public.production_orders(id) on delete cascade,
-  auto_machine_no integer,                         -- result of the automatic (workbook) allocation
-  final_machine_no integer,                        -- result including manual changes
+  auto_machine_no integer,
+  final_machine_no integer,
   is_manual boolean not null default false,
   state text not null default 'UNALLOCATED' check (state in ('ALLOCATED','COMPLETED','UNALLOCATED')),
   status text not null default '',
@@ -555,7 +506,6 @@ create policy "plans_insert" on public.monthly_plans for insert to authenticated
 create policy "plans_update" on public.monthly_plans for update to authenticated
   using (public.current_app_role() in ('admin','boss') or created_by = auth.uid())
   with check (public.current_app_role() in ('admin','boss') or created_by = auth.uid());
--- There is intentionally no DELETE policy: monthly plans are never deleted.
 
 drop policy if exists "uploads_select" on public.production_uploads;
 drop policy if exists "uploads_insert" on public.production_uploads;
@@ -579,7 +529,6 @@ drop policy if exists "history_select" on public.allocation_history;
 drop policy if exists "history_insert" on public.allocation_history;
 create policy "history_select" on public.allocation_history for select to authenticated using (public.can_access_plan(plan_id));
 create policy "history_insert" on public.allocation_history for insert to authenticated with check (public.can_access_plan(plan_id));
--- Audit rows can never be changed or deleted from the app (no UPDATE / DELETE policy).
 
 drop policy if exists "snapshots_select" on public.plan_snapshots;
 drop policy if exists "snapshots_insert" on public.plan_snapshots;
@@ -587,22 +536,6 @@ create policy "snapshots_select" on public.plan_snapshots for select to authenti
 create policy "snapshots_insert" on public.plan_snapshots for insert to authenticated with check (public.can_access_plan(plan_id));
 
 -- ===== Migration 002 (versioning, stable orders, manual confirmations, atomic save function) =====
--- Identical to supabase/migrations/002_plan_versioning_orders_sync.sql.
--- =====================================================================================================
--- MIGRATION 002 - monthly plan versioning, stable orders, manual production confirmations
--- Run this whole file ONCE in Supabase -> SQL Editor (safe to re-run). It is also included at the end of schema.sql.
---
--- Fixes
---  * "duplicate key value violates unique constraint monthly_plans_plan_month_version_key":
---      the version number is now chosen INSIDE the database, in the same transaction, under a per-month advisory lock,
---      so two saves / two browsers / a double click can never pick the same version. The unique constraint stays.
---  * Saving an existing plan always UPDATES that plan row (by id). A new version is only created when the app asks for one.
---  * Orders are UPSERTED by (plan_id, po_number): same Excel uploaded again = no duplicates; edited orders keep their database id;
---    orders removed from the plan are deleted in the same transaction.
---  * Idempotency key: repeated clicks / network retries with the same client_request_id return the same plan.
---  * Optimistic concurrency: a save is refused (clear CONFLICT message) if the plan was changed elsewhere since it was opened.
--- =====================================================================================================
-
 alter table public.monthly_plans add column if not exists client_request_id uuid;
 alter table public.monthly_plans add column if not exists row_version integer not null default 1;
 create unique index if not exists uq_monthly_plans_client_request on public.monthly_plans(client_request_id) where client_request_id is not null;
@@ -611,22 +544,19 @@ create index if not exists idx_monthly_plans_status on public.monthly_plans(plan
 alter table public.monthly_plans drop constraint if exists monthly_plans_version_positive;
 alter table public.monthly_plans add constraint monthly_plans_version_positive check (version >= 1);
 
--- Orders: keep the (plan_id, po_number) key, drop the line-number key (line numbers change when orders are added / removed).
 alter table public.production_orders add column if not exists source text not null default 'upload';
 alter table public.production_orders drop constraint if exists production_orders_plan_id_line_no_key;
 create index if not exists idx_production_orders_plan_line on public.production_orders(plan_id, line_no);
 create index if not exists idx_machine_allocations_order on public.machine_allocations(order_id);
 create index if not exists idx_production_orders_locked on public.production_orders(plan_id, locked_machine_no);
 
--- Idempotent uploads / history rows (a retried save cannot insert them twice).
 alter table public.production_uploads add column if not exists client_id uuid;
 create unique index if not exists uq_production_uploads_client on public.production_uploads(client_id) where client_id is not null;
 alter table public.allocation_history add column if not exists client_id uuid;
 create unique index if not exists uq_allocation_history_client on public.allocation_history(client_id) where client_id is not null;
 
--- Production confirmations entered by hand (in addition to the rolls of the uploaded production sheet).
 create table if not exists public.manual_confirmations (
-  id uuid primary key,                                   -- generated by the app, so a re-save updates the same row
+  id uuid primary key,
   plan_id uuid not null references public.monthly_plans(id) on delete cascade,
   po_number text not null,
   qty numeric not null check (qty >= 0),
@@ -642,218 +572,7 @@ drop policy if exists "manual_confirmations_all" on public.manual_confirmations;
 create policy "manual_confirmations_all" on public.manual_confirmations for all to authenticated
   using (public.can_access_plan(plan_id)) with check (public.can_access_plan(plan_id));
 
--- ---------------------------------------------------------------------------------------------------
--- Atomic save. p = { plan:{id?, client_request_id?, expected_row_version?, plan_month, title, status, params, settings, machines, summary},
---                    orders:[...], allocations:[...], confirmations:[...], manual_confirmations:[...], uploads:[...], history:[...], snapshot:{...} }
--- Missing sections are left untouched. Returns {id, version, row_version, created}.
--- SECURITY DEFINER with explicit permission checks (admin/user may create; admin/boss may edit any plan; a user only their own;
--- boss cannot confirm or upload).
--- ---------------------------------------------------------------------------------------------------
-drop function if exists public.save_plan_state(jsonb);
-create or replace function public.save_plan_state(p jsonb)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_plan uuid;
-  v_user uuid := auth.uid();
-  v_role text;
-  v_status text := coalesce(p->'plan'->>'status', 'draft');
-  v_owner uuid;
-  v_month date;
-  v_version int;
-  v_row_version int;
-  v_expected int;
-  v_req uuid := nullif(p->'plan'->>'client_request_id', '')::uuid;
-  v_created boolean := false;
-begin
-  if v_user is null then
-    raise exception 'Not signed in: your login session is missing or expired. Sign out and sign in again.';
-  end if;
-  select role into v_role from public.profiles where id = v_user;
-  if v_role is null then
-    raise exception 'Your account has no profile row. Run supabase/assign_known_roles.sql (or insert a row in public.profiles for this user).';
-  end if;
-  if v_role not in ('admin', 'boss', 'user') then
-    raise exception 'Unknown role "%" in public.profiles.', v_role;
-  end if;
-  if v_status = 'confirmed' and v_role = 'boss' then
-    raise exception 'Boss accounts cannot confirm a plan.';
-  end if;
-  if p ? 'uploads' and v_role = 'boss' and jsonb_array_length(p->'uploads') > 0 then
-    raise exception 'Boss accounts cannot upload files.';
-  end if;
-
-  v_plan := nullif(p->'plan'->>'id', '')::uuid;
-
-  -- ---- create (new month or new version) ----------------------------------------------------------
-  if v_plan is null then
-    if v_role not in ('admin', 'user') then
-      raise exception 'Only admin and user accounts can create a plan (your role: %).', v_role;
-    end if;
-    v_month := (p->'plan'->>'plan_month')::date;
-    if v_month is null then
-      raise exception 'plan_month is required.';
-    end if;
-    v_month := date_trunc('month', v_month)::date;
-    -- one save at a time per month: the next version number cannot be taken twice
-    perform pg_advisory_xact_lock(hashtext('monthly_plans:' || v_month::text));
-    -- same request sent twice (double click / retry) -> reuse the plan it already created
-    if v_req is not null then
-      select id into v_plan from public.monthly_plans where client_request_id = v_req;
-    end if;
-    if v_plan is null then
-      select coalesce(max(version), 0) + 1 into v_version from public.monthly_plans where plan_month = v_month;
-      insert into public.monthly_plans (plan_month, title, status, version, params, settings, machines, summary, created_by, updated_by,
-                                        confirmed_by, confirmed_at, client_request_id, row_version)
-      values (
-        v_month, coalesce(p->'plan'->>'title', ''), v_status, v_version,
-        coalesce(p->'plan'->'params', '{}'::jsonb), coalesce(p->'plan'->'settings', '{}'::jsonb), coalesce(p->'plan'->'machines', '[]'::jsonb),
-        coalesce(p->'plan'->'summary', '{}'::jsonb), v_user, v_user,
-        case when v_status = 'confirmed' then v_user else null end, case when v_status = 'confirmed' then now() else null end, v_req, 1
-      ) returning id, row_version into v_plan, v_row_version;
-      v_created := true;
-    end if;
-  end if;
-
-  -- ---- update (also reached by an idempotent retry) -----------------------------------------------
-  if not v_created then
-    select created_by, row_version, version into v_owner, v_row_version, v_version from public.monthly_plans where id = v_plan for update;
-    if not found then
-      raise exception 'Plan % was not found.', v_plan;
-    end if;
-    if not (v_role in ('admin', 'boss') or v_owner = v_user) then
-      raise exception 'This plan was created by another user; your role (%) may not change it.', v_role;
-    end if;
-    v_expected := nullif(p->'plan'->>'expected_row_version', '')::int;
-    if v_expected is not null and v_expected <> v_row_version then
-      raise exception 'CONFLICT: this plan was changed by someone else (or in another browser tab) after you opened it. Reload the plan, then repeat your change.';
-    end if;
-    update public.monthly_plans set
-      title = coalesce(p->'plan'->>'title', title),
-      status = v_status,
-      params = coalesce(p->'plan'->'params', params),
-      settings = coalesce(p->'plan'->'settings', settings),
-      machines = coalesce(p->'plan'->'machines', machines),
-      summary = coalesce(p->'plan'->'summary', summary),
-      updated_by = v_user,
-      updated_at = now(),
-      row_version = row_version + 1,
-      confirmed_by = case when v_status = 'confirmed' and confirmed_at is null then v_user else confirmed_by end,
-      confirmed_at = case when v_status = 'confirmed' and confirmed_at is null then now() else confirmed_at end
-    where id = v_plan
-    returning row_version into v_row_version;
-  end if;
-
-  -- ---- orders: upsert by (plan, PO number); delete the ones that are no longer in the plan ---------
-  if p ? 'orders' then
-    delete from public.production_orders po
-    where po.plan_id = v_plan
-      and not exists (select 1 from jsonb_array_elements(p->'orders') o where o->>'po_number' = po.po_number);
-
-    insert into public.production_orders (plan_id, line_no, po_number, material_code, description, greige_id, bar_gauge, gauge, order_qty, rate_16h,
-                                          priority, due_date, locked_machine_no, sort_key_override, sched_start, sched_end, source)
-    select distinct on (o->>'po_number')
-           v_plan, (o->>'line_no')::int, o->>'po_number', coalesce(o->>'material_code', ''), coalesce(o->>'description', ''),
-           coalesce(o->>'greige_id', ''), coalesce(o->>'bar_gauge', ''), coalesce(o->>'gauge', ''), (o->>'order_qty')::numeric, (o->>'rate_16h')::numeric,
-           (o->>'priority')::numeric, (o->>'due_date')::date, (o->>'locked_machine_no')::int, (o->>'sort_key_override')::numeric,
-           (o->>'sched_start')::date, (o->>'sched_end')::date, coalesce(o->>'source', 'upload')
-    from jsonb_array_elements(p->'orders') o
-    order by o->>'po_number', (o->>'line_no')::int
-    on conflict (plan_id, po_number) do update set
-      line_no = excluded.line_no, material_code = excluded.material_code, description = excluded.description, greige_id = excluded.greige_id,
-      bar_gauge = excluded.bar_gauge, gauge = excluded.gauge, order_qty = excluded.order_qty, rate_16h = excluded.rate_16h, priority = excluded.priority,
-      due_date = excluded.due_date, locked_machine_no = excluded.locked_machine_no, sort_key_override = excluded.sort_key_override,
-      sched_start = excluded.sched_start, sched_end = excluded.sched_end, source = excluded.source;
-  end if;
-
-  -- ---- allocation results are derived data: replaced as a whole inside the same transaction -------
-  if p ? 'allocations' then
-    delete from public.machine_allocations where plan_id = v_plan;
-    insert into public.machine_allocations (plan_id, order_id, auto_machine_no, final_machine_no, is_manual, state, status, planned_qty, produced_qty,
-                                            remaining_qty, run_hours, start_hours, end_hours, seq, planned_start, planned_end, schedule_status, priority,
-                                            changeover, within_month, note)
-    select v_plan, po.id, (a->>'auto_machine_no')::int, (a->>'final_machine_no')::int, coalesce((a->>'is_manual')::boolean, false),
-           coalesce(a->>'state', 'UNALLOCATED'), coalesce(a->>'status', ''), coalesce((a->>'planned_qty')::numeric, 0), coalesce((a->>'produced_qty')::numeric, 0),
-           coalesce((a->>'remaining_qty')::numeric, 0), (a->>'run_hours')::numeric, (a->>'start_hours')::numeric, (a->>'end_hours')::numeric,
-           (a->>'seq')::int, (a->>'planned_start')::date, (a->>'planned_end')::date, coalesce(a->>'schedule_status', ''), (a->>'priority')::numeric,
-           coalesce((a->>'changeover')::boolean, false), coalesce(a->>'within_month', ''), coalesce(a->>'note', '')
-    from (select distinct on (a0->>'po_number') a0 as a from jsonb_array_elements(p->'allocations') a0 order by a0->>'po_number') x
-    join public.production_orders po on po.plan_id = v_plan and po.po_number = (x.a->>'po_number');
-  end if;
-
-  if p ? 'confirmations' then
-    delete from public.production_confirmations where plan_id = v_plan;
-    insert into public.production_confirmations (plan_id, po_number, produced_qty, roll_count, first_prod_date, last_prod_date, machine_no, by_machine)
-    select v_plan, c->>'po_number', coalesce((c->>'produced_qty')::numeric, 0), coalesce((c->>'roll_count')::int, 0),
-           (c->>'first_prod_date')::date, (c->>'last_prod_date')::date, (c->>'machine_no')::int, coalesce(c->'by_machine', '{}'::jsonb)
-    from jsonb_array_elements(p->'confirmations') c;
-  end if;
-
-  if p ? 'manual_confirmations' then
-    delete from public.manual_confirmations m
-    where m.plan_id = v_plan
-      and not exists (select 1 from jsonb_array_elements(p->'manual_confirmations') x where (x->>'id')::uuid = m.id);
-    insert into public.manual_confirmations (id, plan_id, po_number, qty, prod_date, machine_no, note, created_by)
-    select (x->>'id')::uuid, v_plan, x->>'po_number', (x->>'qty')::numeric, (x->>'prod_date')::date, (x->>'machine_no')::int, coalesce(x->>'note', ''), v_user
-    from jsonb_array_elements(p->'manual_confirmations') x
-    on conflict (id) do update set po_number = excluded.po_number, qty = excluded.qty, prod_date = excluded.prod_date,
-                                   machine_no = excluded.machine_no, note = excluded.note
-    where public.manual_confirmations.plan_id = v_plan;
-  end if;
-
-  if p ? 'uploads' then
-    insert into public.production_uploads (plan_id, kind, file_name, row_count, payload, uploaded_by, client_id)
-    select v_plan, u->>'kind', coalesce(u->>'file_name', ''), coalesce((u->>'row_count')::int, 0), u->'payload', v_user, nullif(u->>'client_id', '')::uuid
-    from jsonb_array_elements(p->'uploads') u
-    on conflict (client_id) where client_id is not null do nothing;
-  end if;
-
-  if p ? 'history' then
-    insert into public.allocation_history (plan_id, po_number, action, from_machine_no, to_machine_no, detail, changed_by, changed_by_email, client_id)
-    select v_plan, coalesce(h->>'po_number', ''), h->>'action', (h->>'from_machine_no')::int, (h->>'to_machine_no')::int, coalesce(h->>'detail', ''),
-           v_user, (select email from public.profiles where id = v_user), nullif(h->>'client_id', '')::uuid
-    from jsonb_array_elements(p->'history') h
-    on conflict (client_id) where client_id is not null do nothing;
-  end if;
-
-  if p ? 'snapshot' then
-    insert into public.plan_snapshots (plan_id, label, snapshot, saved_by)
-    values (v_plan, coalesce(p->'snapshot'->>'label', ''), p->'snapshot'->'data', v_user);
-  end if;
-
-  return jsonb_build_object('id', v_plan, 'version', v_version, 'row_version', v_row_version, 'created', v_created);
-end;
-$$;
-
-revoke all on function public.save_plan_state(jsonb) from public;
-revoke all on function public.save_plan_state(jsonb) from anon;
-grant execute on function public.save_plan_state(jsonb) to authenticated;
-
--- ---- Diagnostics (read-only) ---------------------------------------------------------------------
-select table_name from information_schema.tables where table_schema = 'public'
-  and table_name in ('machine_master','monthly_plans','production_uploads','production_orders','machine_allocations','production_confirmations',
-                     'manual_confirmations','allocation_history','plan_snapshots','machine_downtime')
-order by table_name;                                          -- 10 rows expected
-select id, email, role from public.profiles order by email;   -- every account needs a role
-select plan_month, version, status, row_version from public.monthly_plans order by plan_month desc, version desc;
-
-
 -- ===== Migration 003 (machine working hours, PO->KO mapping, production quantity uploads, upload history) =====
--- Identical to supabase/migrations/003_machine_hours_po_ko_production_uploads.sql.
--- =====================================================================================================
--- MIGRATION 003 - machine working hours (16 / 24), PO->KO reference mapping, production quantity uploads, upload history
--- Run this whole file ONCE in Supabase -> SQL Editor (safe to re-run). Requires migration 002 (it is also included at the end of schema.sql).
---
---  * machine_master.working_hours : 16 or 24 hours per day per machine (NULL = the plan default, 16 h, i.e. unchanged until configured)
---  * production_orders.ko_number  : legacy order (KO) of each PO
---  * po_ko_map                    : reference table PO -> KO (PO is the unique key; upload again at any time, rows are upserted)
---  * upload_batches               : history of every machine-allocation / production-quantity / PO->KO upload
---  * production_quantity_records  : one row per PO per Production Upload (cumulative or daily) - historical, never deleted
--- =====================================================================================================
-
 alter table public.machine_master add column if not exists working_hours smallint;
 alter table public.machine_master drop constraint if exists machine_master_working_hours_check;
 alter table public.machine_master add constraint machine_master_working_hours_check check (working_hours is null or working_hours in (16, 24));
@@ -862,11 +581,11 @@ alter table public.production_orders add column if not exists ko_number text;
 create index if not exists idx_production_orders_ko on public.production_orders(ko_number);
 
 create table if not exists public.upload_batches (
-  id uuid primary key,                                   -- generated by the app (a retried save cannot duplicate it)
-  plan_id uuid references public.monthly_plans(id) on delete cascade,   -- NULL = global reference data (PO->KO)
+  id uuid primary key,
+  plan_id uuid references public.monthly_plans(id) on delete cascade,
   kind text not null check (kind in ('machine_alloc', 'production_qty', 'po_ko')),
-  mode text check (mode in ('cumulative', 'daily')),     -- production_qty only
-  production_date date,                                  -- production_qty: the day (daily) or the "as of" day (cumulative)
+  mode text check (mode in ('cumulative', 'daily')),
+  production_date date,
   file_name text not null default '',
   file_hash text not null default '',
   rows_total integer not null default 0,
@@ -876,7 +595,6 @@ create table if not exists public.upload_batches (
   created_by uuid references public.profiles(id) default auth.uid(),
   created_at timestamptz not null default now()
 );
--- The same production file for the same day and mode can never be processed twice (cumulative or daily).
 create unique index if not exists uq_upload_batches_production_once on public.upload_batches(plan_id, mode, production_date, file_hash) where kind = 'production_qty';
 create index if not exists idx_upload_batches_plan on public.upload_batches(plan_id, kind, created_at desc);
 
@@ -889,7 +607,7 @@ create table if not exists public.production_quantity_records (
   qty numeric not null check (qty >= 0),
   produced_before numeric not null default 0,
   produced_after numeric not null default 0,
-  flagged boolean not null default false,                -- more than the order quantity: kept for review
+  flagged boolean not null default false,
   production_date date,
   created_at timestamptz not null default now()
 );
@@ -897,8 +615,8 @@ create index if not exists idx_production_records_plan_po on public.production_q
 create index if not exists idx_production_records_batch on public.production_quantity_records(batch_id);
 
 create table if not exists public.po_ko_map (
-  po_number text primary key,                            -- Production Ord. (PO) - the unique matching reference
-  ko_number text not null,                               -- Legacy No. (KO)
+  po_number text primary key,
+  ko_number text not null,
   updated_by uuid references public.profiles(id) default auth.uid(),
   updated_at timestamptz not null default now(),
   source_batch uuid references public.upload_batches(id) on delete set null
@@ -916,216 +634,7 @@ drop policy if exists "production_records_select" on public.production_quantity_
 create policy "production_records_select" on public.production_quantity_records for select to authenticated using (public.can_access_plan(plan_id));
 drop policy if exists "po_ko_map_select" on public.po_ko_map;
 create policy "po_ko_map_select" on public.po_ko_map for select to authenticated using (true);
--- No INSERT/UPDATE/DELETE policies: these tables are written only by the SECURITY DEFINER functions below (history cannot be edited from the app).
 
--- ---------------------------------------------------------------------------------------------------
--- save_plan_state (replaces the version of migration 002; adds ko_number, upload_batches, production_records)
--- ---------------------------------------------------------------------------------------------------
-drop function if exists public.save_plan_state(jsonb);
-create or replace function public.save_plan_state(p jsonb)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_plan uuid;
-  v_user uuid := auth.uid();
-  v_role text;
-  v_status text := coalesce(p->'plan'->>'status', 'draft');
-  v_owner uuid;
-  v_month date;
-  v_version int;
-  v_row_version int;
-  v_expected int;
-  v_req uuid := nullif(p->'plan'->>'client_request_id', '')::uuid;
-  v_created boolean := false;
-begin
-  if v_user is null then
-    raise exception 'Not signed in: your login session is missing or expired. Sign out and sign in again.';
-  end if;
-  select role into v_role from public.profiles where id = v_user;
-  if v_role is null then
-    raise exception 'Your account has no profile row. Run supabase/assign_known_roles.sql (or insert a row in public.profiles for this user).';
-  end if;
-  if v_role not in ('admin', 'boss', 'user') then
-    raise exception 'Unknown role "%" in public.profiles.', v_role;
-  end if;
-  if v_status = 'confirmed' and v_role = 'boss' then
-    raise exception 'Boss accounts cannot confirm a plan.';
-  end if;
-  if p ? 'uploads' and v_role = 'boss' and jsonb_array_length(p->'uploads') > 0 then
-    raise exception 'Boss accounts cannot upload files.';
-  end if;
-
-  v_plan := nullif(p->'plan'->>'id', '')::uuid;
-
-  -- ---- create (new month or new version) ----------------------------------------------------------
-  if v_plan is null then
-    if v_role not in ('admin', 'user') then
-      raise exception 'Only admin and user accounts can create a plan (your role: %).', v_role;
-    end if;
-    v_month := (p->'plan'->>'plan_month')::date;
-    if v_month is null then
-      raise exception 'plan_month is required.';
-    end if;
-    v_month := date_trunc('month', v_month)::date;
-    -- one save at a time per month: the next version number cannot be taken twice
-    perform pg_advisory_xact_lock(hashtext('monthly_plans:' || v_month::text));
-    -- same request sent twice (double click / retry) -> reuse the plan it already created
-    if v_req is not null then
-      select id into v_plan from public.monthly_plans where client_request_id = v_req;
-    end if;
-    if v_plan is null then
-      select coalesce(max(version), 0) + 1 into v_version from public.monthly_plans where plan_month = v_month;
-      insert into public.monthly_plans (plan_month, title, status, version, params, settings, machines, summary, created_by, updated_by,
-                                        confirmed_by, confirmed_at, client_request_id, row_version)
-      values (
-        v_month, coalesce(p->'plan'->>'title', ''), v_status, v_version,
-        coalesce(p->'plan'->'params', '{}'::jsonb), coalesce(p->'plan'->'settings', '{}'::jsonb), coalesce(p->'plan'->'machines', '[]'::jsonb),
-        coalesce(p->'plan'->'summary', '{}'::jsonb), v_user, v_user,
-        case when v_status = 'confirmed' then v_user else null end, case when v_status = 'confirmed' then now() else null end, v_req, 1
-      ) returning id, row_version into v_plan, v_row_version;
-      v_created := true;
-    end if;
-  end if;
-
-  -- ---- update (also reached by an idempotent retry) -----------------------------------------------
-  if not v_created then
-    select created_by, row_version, version into v_owner, v_row_version, v_version from public.monthly_plans where id = v_plan for update;
-    if not found then
-      raise exception 'Plan % was not found.', v_plan;
-    end if;
-    if not (v_role in ('admin', 'boss') or v_owner = v_user) then
-      raise exception 'This plan was created by another user; your role (%) may not change it.', v_role;
-    end if;
-    v_expected := nullif(p->'plan'->>'expected_row_version', '')::int;
-    if v_expected is not null and v_expected <> v_row_version then
-      raise exception 'CONFLICT: this plan was changed by someone else (or in another browser tab) after you opened it. Reload the plan, then repeat your change.';
-    end if;
-    update public.monthly_plans set
-      title = coalesce(p->'plan'->>'title', title),
-      status = v_status,
-      params = coalesce(p->'plan'->'params', params),
-      settings = coalesce(p->'plan'->'settings', settings),
-      machines = coalesce(p->'plan'->'machines', machines),
-      summary = coalesce(p->'plan'->'summary', summary),
-      updated_by = v_user,
-      updated_at = now(),
-      row_version = row_version + 1,
-      confirmed_by = case when v_status = 'confirmed' and confirmed_at is null then v_user else confirmed_by end,
-      confirmed_at = case when v_status = 'confirmed' and confirmed_at is null then now() else confirmed_at end
-    where id = v_plan
-    returning row_version into v_row_version;
-  end if;
-
-  -- ---- orders: upsert by (plan, PO number); delete the ones that are no longer in the plan ---------
-  if p ? 'orders' then
-    delete from public.production_orders po
-    where po.plan_id = v_plan
-      and not exists (select 1 from jsonb_array_elements(p->'orders') o where o->>'po_number' = po.po_number);
-
-    insert into public.production_orders (plan_id, line_no, po_number, material_code, description, greige_id, bar_gauge, gauge, order_qty, rate_16h,
-                                          priority, due_date, locked_machine_no, sort_key_override, sched_start, sched_end, source, ko_number)
-    select distinct on (o->>'po_number')
-           v_plan, (o->>'line_no')::int, o->>'po_number', coalesce(o->>'material_code', ''), coalesce(o->>'description', ''),
-           coalesce(o->>'greige_id', ''), coalesce(o->>'bar_gauge', ''), coalesce(o->>'gauge', ''), (o->>'order_qty')::numeric, (o->>'rate_16h')::numeric,
-           (o->>'priority')::numeric, (o->>'due_date')::date, (o->>'locked_machine_no')::int, (o->>'sort_key_override')::numeric,
-           (o->>'sched_start')::date, (o->>'sched_end')::date, coalesce(o->>'source', 'upload'), nullif(o->>'ko_number', '')
-    from jsonb_array_elements(p->'orders') o
-    order by o->>'po_number', (o->>'line_no')::int
-    on conflict (plan_id, po_number) do update set
-      line_no = excluded.line_no, material_code = excluded.material_code, description = excluded.description, greige_id = excluded.greige_id,
-      bar_gauge = excluded.bar_gauge, gauge = excluded.gauge, order_qty = excluded.order_qty, rate_16h = excluded.rate_16h, priority = excluded.priority,
-      due_date = excluded.due_date, locked_machine_no = excluded.locked_machine_no, sort_key_override = excluded.sort_key_override,
-      sched_start = excluded.sched_start, sched_end = excluded.sched_end, source = excluded.source, ko_number = excluded.ko_number;
-  end if;
-
-  -- ---- allocation results are derived data: replaced as a whole inside the same transaction -------
-  if p ? 'allocations' then
-    delete from public.machine_allocations where plan_id = v_plan;
-    insert into public.machine_allocations (plan_id, order_id, auto_machine_no, final_machine_no, is_manual, state, status, planned_qty, produced_qty,
-                                            remaining_qty, run_hours, start_hours, end_hours, seq, planned_start, planned_end, schedule_status, priority,
-                                            changeover, within_month, note)
-    select v_plan, po.id, (a->>'auto_machine_no')::int, (a->>'final_machine_no')::int, coalesce((a->>'is_manual')::boolean, false),
-           coalesce(a->>'state', 'UNALLOCATED'), coalesce(a->>'status', ''), coalesce((a->>'planned_qty')::numeric, 0), coalesce((a->>'produced_qty')::numeric, 0),
-           coalesce((a->>'remaining_qty')::numeric, 0), (a->>'run_hours')::numeric, (a->>'start_hours')::numeric, (a->>'end_hours')::numeric,
-           (a->>'seq')::int, (a->>'planned_start')::date, (a->>'planned_end')::date, coalesce(a->>'schedule_status', ''), (a->>'priority')::numeric,
-           coalesce((a->>'changeover')::boolean, false), coalesce(a->>'within_month', ''), coalesce(a->>'note', '')
-    from (select distinct on (a0->>'po_number') a0 as a from jsonb_array_elements(p->'allocations') a0 order by a0->>'po_number') x
-    join public.production_orders po on po.plan_id = v_plan and po.po_number = (x.a->>'po_number');
-  end if;
-
-  if p ? 'confirmations' then
-    delete from public.production_confirmations where plan_id = v_plan;
-    insert into public.production_confirmations (plan_id, po_number, produced_qty, roll_count, first_prod_date, last_prod_date, machine_no, by_machine)
-    select v_plan, c->>'po_number', coalesce((c->>'produced_qty')::numeric, 0), coalesce((c->>'roll_count')::int, 0),
-           (c->>'first_prod_date')::date, (c->>'last_prod_date')::date, (c->>'machine_no')::int, coalesce(c->'by_machine', '{}'::jsonb)
-    from jsonb_array_elements(p->'confirmations') c;
-  end if;
-
-  -- ---- upload history + production quantity ledger (append only; a retried save cannot insert them twice) ----
-  if p ? 'upload_batches' then
-    insert into public.upload_batches (id, plan_id, kind, mode, production_date, file_name, file_hash, rows_total, rows_applied, rows_skipped, summary, created_by)
-    select (b->>'id')::uuid, v_plan, b->>'kind', nullif(b->>'mode', ''), (b->>'production_date')::date, coalesce(b->>'file_name', ''), coalesce(b->>'file_hash', ''),
-           coalesce((b->>'rows_total')::int, 0), coalesce((b->>'rows_applied')::int, 0), coalesce((b->>'rows_skipped')::int, 0), coalesce(b->'summary', '{}'::jsonb), v_user
-    from jsonb_array_elements(p->'upload_batches') b
-    on conflict (id) do nothing;
-  end if;
-
-  if p ? 'production_records' then
-    insert into public.production_quantity_records (id, plan_id, batch_id, po_number, mode, qty, produced_before, produced_after, flagged, production_date)
-    select (r->>'id')::uuid, v_plan, (r->>'batch_id')::uuid, r->>'po_number', r->>'mode', (r->>'qty')::numeric, coalesce((r->>'produced_before')::numeric, 0),
-           coalesce((r->>'produced_after')::numeric, 0), coalesce((r->>'flagged')::boolean, false), (r->>'production_date')::date
-    from jsonb_array_elements(p->'production_records') r
-    on conflict (id) do nothing;
-  end if;
-
-  if p ? 'manual_confirmations' then
-    delete from public.manual_confirmations m
-    where m.plan_id = v_plan
-      and not exists (select 1 from jsonb_array_elements(p->'manual_confirmations') x where (x->>'id')::uuid = m.id);
-    insert into public.manual_confirmations (id, plan_id, po_number, qty, prod_date, machine_no, note, created_by)
-    select (x->>'id')::uuid, v_plan, x->>'po_number', (x->>'qty')::numeric, (x->>'prod_date')::date, (x->>'machine_no')::int, coalesce(x->>'note', ''), v_user
-    from jsonb_array_elements(p->'manual_confirmations') x
-    on conflict (id) do update set po_number = excluded.po_number, qty = excluded.qty, prod_date = excluded.prod_date,
-                                   machine_no = excluded.machine_no, note = excluded.note
-    where public.manual_confirmations.plan_id = v_plan;
-  end if;
-
-  if p ? 'uploads' then
-    insert into public.production_uploads (plan_id, kind, file_name, row_count, payload, uploaded_by, client_id)
-    select v_plan, u->>'kind', coalesce(u->>'file_name', ''), coalesce((u->>'row_count')::int, 0), u->'payload', v_user, nullif(u->>'client_id', '')::uuid
-    from jsonb_array_elements(p->'uploads') u
-    on conflict (client_id) where client_id is not null do nothing;
-  end if;
-
-  if p ? 'history' then
-    insert into public.allocation_history (plan_id, po_number, action, from_machine_no, to_machine_no, detail, changed_by, changed_by_email, client_id)
-    select v_plan, coalesce(h->>'po_number', ''), h->>'action', (h->>'from_machine_no')::int, (h->>'to_machine_no')::int, coalesce(h->>'detail', ''),
-           v_user, (select email from public.profiles where id = v_user), nullif(h->>'client_id', '')::uuid
-    from jsonb_array_elements(p->'history') h
-    on conflict (client_id) where client_id is not null do nothing;
-  end if;
-
-  if p ? 'snapshot' then
-    insert into public.plan_snapshots (plan_id, label, snapshot, saved_by)
-    values (v_plan, coalesce(p->'snapshot'->>'label', ''), p->'snapshot'->'data', v_user);
-  end if;
-
-  return jsonb_build_object('id', v_plan, 'version', v_version, 'row_version', v_row_version, 'created', v_created);
-end;
-$$;
-
-revoke all on function public.save_plan_state(jsonb) from public;
-revoke all on function public.save_plan_state(jsonb) from anon;
-grant execute on function public.save_plan_state(jsonb) to authenticated;
-
--- ---------------------------------------------------------------------------------------------------
--- PO -> KO mapping upload. Reference data, independent of any monthly plan version.
--- p = { rows:[{po_number, ko_number}], batch:{id, file_name, file_hash, rows_total, rows_applied, rows_skipped, summary} }
--- Upserts by PO (no duplicates), updates ko_number on every existing order of that PO, and writes the upload history. Atomic.
--- ---------------------------------------------------------------------------------------------------
 create or replace function public.save_po_ko_map(p jsonb)
 returns jsonb
 language plpgsql
@@ -1187,29 +696,7 @@ revoke all on function public.save_po_ko_map(jsonb) from public;
 revoke all on function public.save_po_ko_map(jsonb) from anon;
 grant execute on function public.save_po_ko_map(jsonb) to authenticated;
 
--- ---- Diagnostics (read-only) ---------------------------------------------------------------------
-select table_name from information_schema.tables where table_schema = 'public'
-  and table_name in ('machine_master','monthly_plans','production_orders','manual_confirmations','upload_batches','production_quantity_records','po_ko_map','allocation_history')
-order by table_name;                                                   -- 8 rows expected
-select machine_no, bar_gauge, working_hours from public.machine_master order by sort_order;   -- working_hours NULL = default (16 h)
-select count(*) as po_ko_rows from public.po_ko_map;
-
-
 -- ===== Migration 004 (shared workspace: every login sees every plan; app_settings) =====
--- Identical to supabase/migrations/004_shared_plans_all_logins.sql.
--- =====================================================================================================
--- MIGRATION 004 - shared workspace: every signed-in account can SEE every monthly plan (any device, any login)
--- Run this whole file ONCE in Supabase -> SQL Editor (safe to re-run). Requires migrations 002 and 003.
---
--- Before: an account with the role "user" could only see the plans it created itself, so the allocated machines / orders of a month
---         were invisible when you signed in with another account. Admin and boss accounts already saw everything.
--- Now:    reading is open to admin, boss AND user. Writing is controlled by can_write_plan():
---           admin, boss : any plan
---           user        : any plan while the switch "users may edit all plans" (table app_settings) is on - the default -
---                         otherwise only the plans they created.
---         Uploading / confirming stays admin + user only (boss cannot), exactly as before.
--- =====================================================================================================
-
 create table if not exists public.app_settings (
   key text primary key,
   value text not null,
@@ -1229,13 +716,11 @@ returns boolean language sql stable security definer set search_path = public as
   select coalesce((select value = 'true' from public.app_settings where key = 'users_edit_all_plans'), true)
 $$;
 
--- read access: any signed-in account that has a role
 create or replace function public.can_read_plan(p_plan uuid)
 returns boolean language sql stable security definer set search_path = public as $$
   select public.current_app_role() in ('admin', 'boss', 'user') and exists (select 1 from public.monthly_plans m where m.id = p_plan)
 $$;
 
--- write access
 create or replace function public.can_write_plan(p_plan uuid)
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (
@@ -1246,13 +731,11 @@ returns boolean language sql stable security definer set search_path = public as
   )
 $$;
 
--- can_access_plan is kept (older policies / functions call it): it now means "may read"
 create or replace function public.can_access_plan(p_plan uuid)
 returns boolean language sql stable security definer set search_path = public as $$
   select public.can_read_plan(p_plan)
 $$;
 
--- ---- policies: split read and write -----------------------------------------------------------------
 drop policy if exists "plans_select" on public.monthly_plans;
 create policy "plans_select" on public.monthly_plans for select to authenticated
   using (public.current_app_role() in ('admin', 'boss', 'user'));
@@ -1305,9 +788,6 @@ create policy "upload_batches_select" on public.upload_batches for select to aut
 drop policy if exists "production_records_select" on public.production_quantity_records;
 create policy "production_records_select" on public.production_quantity_records for select to authenticated using (public.can_read_plan(plan_id));
 
--- ---------------------------------------------------------------------------------------------------
--- save_plan_state: same as migration 003, but the permission check uses can_write_plan()
--- ---------------------------------------------------------------------------------------------------
 drop function if exists public.save_plan_state(jsonb);
 create or replace function public.save_plan_state(p jsonb)
 returns jsonb
@@ -1333,7 +813,7 @@ begin
   end if;
   select role into v_role from public.profiles where id = v_user;
   if v_role is null then
-    raise exception 'Your account has no profile row. Run supabase/assign_known_roles.sql (or insert a row in public.profiles for this user).';
+    raise exception 'Your account has no profile row in public.profiles.';
   end if;
   if v_role not in ('admin', 'boss', 'user') then
     raise exception 'Unknown role "%" in public.profiles.', v_role;
@@ -1347,7 +827,6 @@ begin
 
   v_plan := nullif(p->'plan'->>'id', '')::uuid;
 
-  -- ---- create (new month or new version) ----------------------------------------------------------
   if v_plan is null then
     if v_role not in ('admin', 'user') then
       raise exception 'Only admin and user accounts can create a plan (your role: %).', v_role;
@@ -1357,9 +836,7 @@ begin
       raise exception 'plan_month is required.';
     end if;
     v_month := date_trunc('month', v_month)::date;
-    -- one save at a time per month: the next version number cannot be taken twice
     perform pg_advisory_xact_lock(hashtext('monthly_plans:' || v_month::text));
-    -- same request sent twice (double click / retry) -> reuse the plan it already created
     if v_req is not null then
       select id into v_plan from public.monthly_plans where client_request_id = v_req;
     end if;
@@ -1377,7 +854,6 @@ begin
     end if;
   end if;
 
-  -- ---- update (also reached by an idempotent retry) -----------------------------------------------
   if not v_created then
     select created_by, row_version, version into v_owner, v_row_version, v_version from public.monthly_plans where id = v_plan for update;
     if not found then
@@ -1406,7 +882,6 @@ begin
     returning row_version into v_row_version;
   end if;
 
-  -- ---- orders: upsert by (plan, PO number); delete the ones that are no longer in the plan ---------
   if p ? 'orders' then
     delete from public.production_orders po
     where po.plan_id = v_plan
@@ -1428,7 +903,6 @@ begin
       sched_start = excluded.sched_start, sched_end = excluded.sched_end, source = excluded.source, ko_number = excluded.ko_number;
   end if;
 
-  -- ---- allocation results are derived data: replaced as a whole inside the same transaction -------
   if p ? 'allocations' then
     delete from public.machine_allocations where plan_id = v_plan;
     insert into public.machine_allocations (plan_id, order_id, auto_machine_no, final_machine_no, is_manual, state, status, planned_qty, produced_qty,
@@ -1451,7 +925,6 @@ begin
     from jsonb_array_elements(p->'confirmations') c;
   end if;
 
-  -- ---- upload history + production quantity ledger (append only; a retried save cannot insert them twice) ----
   if p ? 'upload_batches' then
     insert into public.upload_batches (id, plan_id, kind, mode, production_date, file_name, file_hash, rows_total, rows_applied, rows_skipped, summary, created_by)
     select (b->>'id')::uuid, v_plan, b->>'kind', nullif(b->>'mode', ''), (b->>'production_date')::date, coalesce(b->>'file_name', ''), coalesce(b->>'file_hash', ''),
@@ -1508,7 +981,15 @@ revoke all on function public.save_plan_state(jsonb) from public;
 revoke all on function public.save_plan_state(jsonb) from anon;
 grant execute on function public.save_plan_state(jsonb) to authenticated;
 
+-- ===== Migration 005 (PostgreSQL GRANT permissions for authenticated role; revoke anon) =====
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant usage, select on sequences to authenticated;
+revoke all on all tables in schema public from anon;
+
 -- ---- Diagnostics (read-only) ---------------------------------------------------------------------
-select email, role from public.profiles order by email;                       -- every account needs a role
-select key, value from public.app_settings;                                    -- users_edit_all_plans = true
-select plan_month, version, status, row_version, created_by from public.monthly_plans order by plan_month desc, version desc;
+select id, email, role from public.profiles order by email;
+select count(*) as machine_count from public.machine_master;
+select key, value from public.app_settings;
