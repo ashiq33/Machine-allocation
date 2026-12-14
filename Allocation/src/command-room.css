@@ -1,4 +1,4 @@
-/* Greenish Dark Project Command Room Theme — High-Contrast Edition
+/* Greenish Dark Project Command Room Theme — Full Contrast Audit Edition
    Place in Allocation/src/command-room.css and import it in Allocation/src/main.tsx (as the last CSS import) */
 
 :root {
@@ -11,7 +11,7 @@
   --cr-border-strong: rgba(52, 211, 153, 0.42);
   --cr-text: #F4FFF9;
   --cr-text-muted: #BCE3D4;
-  --cr-text-dim: #8FBFA9;
+  --cr-text-dim: #95C4B0;
   --cr-emerald: #10B981;
   --cr-mint: #34D399;
   --cr-teal: #2DD4BF;
@@ -31,6 +31,55 @@ body {
   color: var(--cr-text) !important;
 }
 
+/* Global Headings & Semantic Text Helpers */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--cr-text) !important;
+}
+
+.text-green { color: #6EE7B7 !important; }
+.text-amber { color: #FCD34D !important; }
+.text-red   { color: #FDA4AF !important; }
+
+/* Override hardcoded light-theme inline backgrounds (#fffbeb, #fafaf7, #f7f6f2, #fff) */
+[style*="background: rgb(255, 251, 235)"],
+[style*="background:#fffbeb" i],
+[style*="background: #fffbeb" i],
+[style*="background: rgb(250, 250, 247)"],
+[style*="background:#fafaf7" i],
+[style*="background: #fafaf7" i],
+[style*="background: rgb(247, 246, 242)"],
+[style*="background:#f7f6f2" i],
+[style*="background: #f7f6f2" i],
+[style*="background: rgb(255, 255, 255)"],
+[style*="background:#fff" i],
+[style*="background: #fff" i] {
+  background: rgba(9, 24, 18, 0.92) !important;
+  border-color: var(--cr-border) !important;
+  color: var(--cr-text) !important;
+}
+
+/* Override low-contrast hardcoded inline dark/grey/red text */
+[style*="color: rgb(15, 61, 62)"],
+[style*="color:#0f3d3e" i],
+[style*="color: #0f3d3e" i],
+[style*="color: rgb(25, 59, 57)"],
+[style*="color: rgb(48, 68, 92)"] {
+  color: var(--cr-text) !important;
+}
+
+[style*="color: rgb(100, 116, 139)"],
+[style*="color: rgb(107, 122, 117)"],
+[style*="color: rgb(120, 133, 127)"],
+[style*="color: rgb(163, 174, 170)"],
+[style*="color: rgb(93, 109, 104)"] {
+  color: var(--cr-text-muted) !important;
+}
+
+[style*="color: rgb(185, 28, 28)"],
+[style*="color:#b91c1c" i] {
+  color: #FDA4AF !important;
+}
+
 /* ==========================================================================
    1. Main Production Reporting App Shell (app.css overrides)
    ========================================================================== */
@@ -44,7 +93,7 @@ body {
 
 .app-shell .sidebar,
 .app-shell .topbar {
-  background: rgba(8, 21, 16, 0.92) !important;
+  background: rgba(8, 21, 16, 0.94) !important;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-color: var(--cr-border) !important;
@@ -57,7 +106,7 @@ body {
 }
 
 .app-shell .sidebar nav {
-  background: rgba(5, 13, 10, 0.88) !important;
+  background: rgba(5, 13, 10, 0.9) !important;
   border: 1px solid var(--cr-border) !important;
 }
 
@@ -84,20 +133,6 @@ body {
   box-shadow: 0 0 16px rgba(16, 185, 129, 0.35) !important;
 }
 
-.page-title,
-.section-heading,
-.panel h1,
-.panel h2,
-.panel h3,
-.panel h4,
-.bento-card h2,
-.bento-card h3,
-.editorial-dashboard h1,
-.editorial-dashboard h2,
-.editorial-dashboard h3 {
-  color: var(--cr-text) !important;
-}
-
 .overview-kicker,
 .bento-top span,
 .field label,
@@ -109,7 +144,7 @@ body {
   color: var(--cr-text-muted) !important;
 }
 
-/* Force readable light text inside all dark cards (prevents dark #0F3D3E/#243532 text leaks) */
+/* Dark Glass Cards & Panels */
 .bento-card,
 .panel,
 .stat-card,
@@ -144,16 +179,40 @@ body {
   color: var(--cr-text);
 }
 
+.pl-machine-card b,
+.pl-machine-card strong {
+  color: #A7F3D0 !important;
+}
+
 .hero-output {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.82), rgba(11, 27, 21, 0.96)) !important;
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.84), rgba(11, 27, 21, 0.96)) !important;
   border: 1px solid var(--cr-border-strong) !important;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(52, 211, 153, 0.2) !important;
   color: var(--cr-text) !important;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-copy,
+.hero-side {
+  position: relative;
+  z-index: 2;
+}
+
+.hero-watermark {
+  opacity: 0.06 !important;
+  z-index: 0 !important;
+  pointer-events: none;
+}
+
+.hero-status {
+  background: #065F46 !important;
+  color: #ECFDF5 !important;
+  border: 1px solid #34D399 !important;
 }
 
 .hero-value,
 .hero-target,
-.hero-status,
 .bento-value,
 .stat-value {
   color: #FFFFFF !important;
@@ -161,11 +220,6 @@ body {
 
 .hero-meta {
   color: #A7F3D0 !important;
-}
-
-.bento-card:hover,
-.stat-card:hover {
-  border-color: var(--cr-border-strong) !important;
 }
 
 .segment-progress > span,
@@ -197,6 +251,25 @@ a {
 
 a:hover {
   color: #A7F3D0;
+}
+
+/* Daily Reports Pills (.pill) */
+.pill.pill-green {
+  background: rgba(16, 185, 129, 0.22) !important;
+  color: #A7F3D0 !important;
+  border: 1px solid rgba(52, 211, 153, 0.48) !important;
+}
+
+.pill.pill-amber {
+  background: rgba(245, 158, 11, 0.22) !important;
+  color: #FDE68A !important;
+  border: 1px solid rgba(251, 191, 36, 0.48) !important;
+}
+
+.pill.pill-red {
+  background: rgba(244, 63, 94, 0.22) !important;
+  color: #FFE4E6 !important;
+  border: 1px solid rgba(251, 113, 133, 0.5) !important;
 }
 
 .dropzone {
@@ -261,24 +334,25 @@ a:hover {
 }
 
 .pl-top {
-  background: rgba(8, 21, 16, 0.92) !important;
+  background: rgba(8, 21, 16, 0.94) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--cr-border) !important;
   color: var(--cr-text) !important;
 }
 
-.pl-title h1,
-.pl-title h2,
-.pl-card h2,
-.pl-card h3,
-.pl-card h4 {
+.pl-top h1,
+.pl-top h2,
+.pl-top h3,
+.pl-top p,
+.pl-top span {
   color: var(--cr-text) !important;
 }
 
 .pl-sub-t,
 .pl-title p,
-.pl-sub {
+.pl-sub,
+label.pl-label-f {
   color: var(--cr-text-muted) !important;
 }
 
@@ -297,25 +371,11 @@ a:hover {
   box-shadow: 0 0 20px rgba(16, 185, 129, 0.16) !important;
 }
 
-.pl-kpi.good .pl-kpi-v {
-  color: #6EE7B7 !important;
-}
-
-.pl-kpi.warn {
-  border-color: rgba(251, 191, 36, 0.55) !important;
-}
-
-.pl-kpi.warn .pl-kpi-v {
-  color: #FCD34D !important;
-}
-
-.pl-kpi.bad {
-  border-color: rgba(251, 113, 133, 0.55) !important;
-}
-
-.pl-kpi.bad .pl-kpi-v {
-  color: #FDA4AF !important;
-}
+.pl-kpi.good .pl-kpi-v { color: #6EE7B7 !important; }
+.pl-kpi.warn { border-color: rgba(251, 191, 36, 0.55) !important; }
+.pl-kpi.warn .pl-kpi-v { color: #FCD34D !important; }
+.pl-kpi.bad { border-color: rgba(251, 113, 133, 0.55) !important; }
+.pl-kpi.bad .pl-kpi-v { color: #FDA4AF !important; }
 
 /* Buttons, Inputs, Selects */
 .pl-btn,
@@ -326,10 +386,16 @@ button.secondary {
   color: var(--cr-text) !important;
 }
 
-.pl-btn:hover,
-.btn:hover {
+.pl-btn:hover:not(:disabled),
+.btn:hover:not(:disabled) {
   border-color: var(--cr-mint) !important;
   background: rgba(16, 185, 129, 0.22) !important;
+}
+
+.pl-btn:disabled,
+.btn:disabled {
+  opacity: 0.68 !important;
+  cursor: not-allowed;
 }
 
 .pl-btn.primary,
@@ -343,7 +409,7 @@ button[type="submit"] {
 }
 
 .pl-btn.danger {
-  background: rgba(244, 63, 94, 0.2) !important;
+  background: rgba(244, 63, 94, 0.22) !important;
   border-color: rgba(251, 113, 133, 0.55) !important;
   color: #FFE4E6 !important;
 }
@@ -383,10 +449,10 @@ textarea:focus {
   box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.24) !important;
 }
 
-/* Tables */
+/* Tables (including tr.manual and tr.done dark overrides!) */
 .pl-tablewrap,
 .table-wrap {
-  background: rgba(7, 18, 14, 0.92) !important;
+  background: rgba(7, 18, 14, 0.94) !important;
   border: 1px solid var(--cr-border) !important;
   border-radius: 10px;
 }
@@ -405,13 +471,31 @@ table.pl-table th,
 
 table.pl-table td,
 .table-wrap td {
+  background: transparent !important;
   border-bottom: 1px solid rgba(52, 211, 153, 0.12) !important;
+  color: var(--cr-text) !important;
+}
+
+table.pl-table td b,
+table.pl-table td strong,
+.table-wrap td b,
+.table-wrap td strong {
+  color: #FFFFFF !important;
+}
+
+table.pl-table tr.manual td {
+  background: rgba(245, 158, 11, 0.12) !important;
+  color: var(--cr-text) !important;
+}
+
+table.pl-table tr.done td {
+  background: rgba(16, 185, 129, 0.1) !important;
   color: var(--cr-text) !important;
 }
 
 table.pl-table tr:hover td,
 .table-wrap tr:hover td {
-  background: rgba(16, 185, 129, 0.1) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
 }
 
 /* Tabs, Pills & Notices */
@@ -429,32 +513,33 @@ table.pl-table tr:hover td,
 }
 
 .pl-pill.green {
-  background: rgba(16, 185, 129, 0.2) !important;
+  background: rgba(16, 185, 129, 0.22) !important;
   color: #A7F3D0 !important;
-  border: 1px solid rgba(52, 211, 153, 0.45);
+  border: 1px solid rgba(52, 211, 153, 0.48) !important;
 }
 
 .pl-pill.amber {
   background: rgba(245, 158, 11, 0.22) !important;
   color: #FDE68A !important;
-  border: 1px solid rgba(251, 191, 36, 0.45);
+  border: 1px solid rgba(251, 191, 36, 0.48) !important;
 }
 
 .pl-pill.red {
   background: rgba(244, 63, 94, 0.22) !important;
   color: #FFE4E6 !important;
-  border: 1px solid rgba(251, 113, 133, 0.5);
+  border: 1px solid rgba(251, 113, 133, 0.5) !important;
 }
 
 .pl-pill.blue {
-  background: rgba(20, 184, 166, 0.2) !important;
+  background: rgba(20, 184, 166, 0.22) !important;
   color: #99F6E4 !important;
-  border: 1px solid rgba(45, 212, 191, 0.45);
+  border: 1px solid rgba(45, 212, 191, 0.48) !important;
 }
 
 .pl-pill.grey {
-  background: rgba(148, 184, 167, 0.16) !important;
-  color: var(--cr-text-muted) !important;
+  background: rgba(148, 184, 167, 0.18) !important;
+  color: #D1FAE5 !important;
+  border: 1px solid rgba(148, 184, 167, 0.35) !important;
 }
 
 .pl-notice {
