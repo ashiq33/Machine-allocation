@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import type { PlanDoc, GanttData, GanttJob, Computed } from "../lib/planning/plan";
 import { addDaysIso, isoToDays, isWorkingDay } from "../lib/planning/dates";
 import { dshort } from "./ui";
@@ -54,7 +55,7 @@ interface RowProps {
   sidebarW: number;
   simOffsetDays: number;
   onSelect?: (po: string) => void;
-  onDragStart?: (e: React.PointerEvent, job: GanttJob, mode: "move" | "left" | "right") => void;
+  onDragStart?: (e: ReactPointerEvent<HTMLDivElement>, job: GanttJob, mode: "move" | "left" | "right") => void;
 }
 
 const OrderRow = memo(function OrderRow({
@@ -259,7 +260,7 @@ export function GanttChart(p: GanttProps) {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const holidaySet = useMemo(() => new Set(p.doc.params.holidays.map((h) => h.date)), [p.doc.params.holidays]);
+  const holidayDates = useMemo(() => p.doc.params.holidays.map((h) => h.date), [p.doc.params.holidays]);
 
   const groups = useMemo(() => {
     const q = (p.search ?? "").trim().toLowerCase();
@@ -317,7 +318,7 @@ export function GanttChart(p: GanttProps) {
   }, [groups]);
 
   const onDragStart = useCallback(
-    (ev: React.PointerEvent, job: GanttJob, mode: "move" | "left" | "right") => {
+    (ev: ReactPointerEvent<HTMLDivElement>, job: GanttJob, mode: "move" | "left" | "right") => {
       if (compact) return;
       const startX = ev.clientX;
       const origStart = job.actualStart || job.start;
@@ -506,7 +507,7 @@ export function GanttChart(p: GanttProps) {
               <div style={{ display: "flex" }}>
                 {Array.from({ length: range.days }, (_, i) => {
                   const iso = addDaysIso(range.start, i);
-                  const working = isWorkingDay(iso, p.doc.params.weekendCode, holidaySet);
+                  const working = isWorkingDay(iso, p.doc.params.weekendCode, holidayDates);
                   const isToday = i === Math.floor(todayIdx);
                   return (
                     <div
