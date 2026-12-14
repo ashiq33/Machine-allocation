@@ -382,10 +382,10 @@ export function GanttChart(p: GanttProps) {
               />
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-                  Production Telemetry Command Center
+                  Production Order Center
                 </div>
                 <div className="ptcc-mono" style={{ fontSize: 10, color: "#94A3B8" }}>
-                  {dshort(range.start)} – {dshort(range.end)} · LIVE LOOM TELEMETRY
+                  {dshort(range.start)} – {dshort(range.end)} · LIVE PRODUCTION ORDER/KNIT ORDER WARP KNIT|KPP
                 </div>
               </div>
             </div>
