@@ -202,11 +202,11 @@ export async function exportReportExcel(r: Report) {
     views: [{ state: "frozen", ySplit: 4 }],
   });
   ws1.columns = [
-    { width: 34 },
+    { width: 36 },
     { width: 10 },
     { width: 18 },
     { width: 18 },
-    { width: 20 },
+    { width: 22 },
     { width: 14 },
     { width: 16 },
   ];
@@ -240,10 +240,8 @@ export async function exportReportExcel(r: Report) {
   const pairs: Array<[string, string, number, number, string]> = [
     ["Monthly Production vs SAP Production", "MTR", r.monthlyProductionMtr, r.sapConfirmationMtr, "#,##0"],
     ["Physical Greige vs SAP Greige", "MTR", phys.mtr, sapG.mtr, "#,##0"],
-    ["Physical Greige vs SAP Greige", "KG", phys.kg, sapG.kg, "#,##0.00"],
     ["Physical Greige vs SAP Greige", "Rolls", phys.rolls, sapG.rolls, "#,##0"],
     ["Glostom Greige vs Glostom SAP", "MTR", glos.mtr, glosSap.mtr, "#,##0"],
-    ["Glostom Greige vs Glostom SAP", "KG", glos.kg, glosSap.kg, "#,##0.00"],
     ["Glostom Greige vs Glostom SAP", "Rolls", glos.rolls, glosSap.rolls, "#,##0"],
     ["Yarn Stock (APM vs SAP)", "KG", r.apmYarnKg, r.sapYarnKg, "#,##0.00"],
   ];
@@ -273,16 +271,16 @@ export async function exportReportExcel(r: Report) {
     row.getCell(6).numFmt = "0.0%";
   });
 
-  // Sheet 2: Full Production, Stock & Resources
+  // Sheet 2: Full Production, Stock (including APM & SAP Yarn Stock) & Resources
   const ws2 = wb.addWorksheet("Production & Resources");
-  ws2.columns = [{ width: 32 }, { width: 16 }, { width: 16 }, { width: 16 }];
+  ws2.columns = [{ width: 34 }, { width: 18 }, { width: 18 }, { width: 18 }];
   ws2.addRow(["WARP KNITTING DAILY REPORT DETAILS", "", "", ""]);
   ws2.mergeCells("A1:D1");
   ws2.getCell("A1").font = { name: "Calibri", size: 12, bold: true, color: { argb: IVORY_TXT } };
   ws2.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: DARK_CHOC } };
   ws2.getRow(1).height = 24;
 
-  ws2.addRow(["Production KPI", "Value", "Target / Unit", "Achievement %"]);
+  ws2.addRow(["Production KPI", "Value", "Target / Order", "Achievement %"]);
   ws2.getRow(2).eachCell((c) => {
     c.font = { name: "Calibri", size: 10, bold: true, color: { argb: IVORY_TXT } };
     c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TAUPE } };
@@ -290,17 +288,32 @@ export async function exportReportExcel(r: Report) {
 
   ws2.addRow(["Monthly Order (MTR)", r.monthlyOrderMtr, "MTR", ""]);
   ws2.addRow(["Monthly Production (APM MTR)", r.monthlyProductionMtr, r.monthlyOrderMtr, { formula: "IFERROR(B4/C4,0)" }]);
-  ws2.addRow(["SAP Confirmation (MTR)", r.sapConfirmationMtr, r.monthlyOrderMtr, { formula: "IFERROR(B5/C5,0)" }]);
-  ws2.addRow(["Daily Production (MTR)", r.dailyProductionMtr, r.dailyTargetMtr, { formula: "IFERROR(B6/C6,0)" }]);
-  ws2.addRow(["Columbia Production (MTR)", r.columbiaMtr, r.columbiaTargetMtr, { formula: "IFERROR(B7/C7,0)" }]);
-  for (let rr = 4; rr <= 7; rr++) ws2.getCell(`D${rr}`).numFmt = "0.0%";
+  ws2.addRow(["Monthly Achievement % (APM / Order)", { formula: "IFERROR(B4/B3,0)" }, "", ""]);
+  ws2.addRow(["SAP Confirmation (MTR)", r.sapConfirmationMtr, r.monthlyOrderMtr, { formula: "IFERROR(B6/C6,0)" }]);
+  ws2.addRow(["Daily Production (MTR)", r.dailyProductionMtr, r.dailyTargetMtr, { formula: "IFERROR(B7/C7,0)" }]);
+  ws2.addRow(["Columbia Production (MTR)", r.columbiaMtr, r.columbiaTargetMtr, { formula: "IFERROR(B8/C8,0)" }]);
+  ws2.getCell("B5").numFmt = "0.0%";
+  ws2.getCell("D4").numFmt = "0.0%";
+  ws2.getCell("D6").numFmt = "0.0%";
+  ws2.getCell("D7").numFmt = "0.0%";
+  ws2.getCell("D8").numFmt = "0.0%";
 
   ws2.addRow([]);
-  ws2.addRow(["Stock Category", "MTR", "KG", "Rolls"]);
+  const stockHdr = ws2.addRow(["Stock Category", "MTR", "KG", "Rolls"]);
+  stockHdr.eachCell((c) => {
+    c.font = { name: "Calibri", size: 10, bold: true, color: { argb: IVORY_TXT } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TAUPE } };
+  });
   r.stocks.forEach((s) => ws2.addRow([s.category, s.mtr, s.kg, s.rolls]));
+  ws2.addRow(["APM Yarn Stock", "", r.apmYarnKg, ""]);
+  ws2.addRow(["SAP Yarn Stock", "", r.sapYarnKg, ""]);
 
   ws2.addRow([]);
-  ws2.addRow(["Resource", "Present / Value", "Required", ""]);
+  const resHdr = ws2.addRow(["Resource", "Present / Value", "Required", ""]);
+  resHdr.eachCell((c) => {
+    c.font = { name: "Calibri", size: 10, bold: true, color: { argb: IVORY_TXT } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TAUPE } };
+  });
   ws2.addRow(["Total Manpower", r.totalPresent, r.totalRequired, ""]);
   ws2.addRow(["Shifting", r.shiftingPresent, r.shiftingRequired, ""]);
   ws2.addRow(["General", r.generalPresent, r.generalRequired, ""]);
