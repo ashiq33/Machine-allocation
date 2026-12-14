@@ -28,15 +28,15 @@ export interface GanttProps {
 }
 
 const KIND_LABEL: Record<GanttJob["kind"], string> = {
-  done: "Done",
-  active: "In progress",
+  completed: "Done",
+  progress: "In progress",
   planned: "Scheduled",
-  unallocated: "Unallocated",
+  delayed: "Delayed",
 };
 
 function calcSimPct(job: GanttJob, s: number, e: number, simOffsetDays: number): number {
   const basePct = Math.max(0, Math.min(100, Math.round((job.percent ?? 0) * 100)));
-  if (simOffsetDays > 0 && job.kind !== "done") {
+  if (simOffsetDays > 0 && job.kind !== "completed") {
     return Math.min(100, Math.max(basePct, Math.round(((simOffsetDays - s) / Math.max(1, e - s + 1)) * 100)));
   }
   return basePct;
@@ -79,8 +79,8 @@ const OrderRow = memo(function OrderRow({
   const width = Math.max(dayWidth - 4, (e - s + 1) * dayWidth - 4);
   const simPct = calcSimPct(job, s, e, simOffsetDays);
 
-  const isUrgent = job.overrunsMonth || job.conflict;
-  const isDone = job.kind === "done" || simPct >= 100;
+  const isUrgent = job.kind === "delayed" || job.overrunsMonth || job.conflict;
+  const isDone = job.kind === "completed" || simPct >= 100;
   const barCls = [
     "ptcc-bar",
     isUrgent ? "urgent" : "",
@@ -274,7 +274,7 @@ export function GanttChart(p: GanttProps) {
           .filter((j) => {
             const effMachine = localOverrides[j.poNumber]?.machineNo ?? j.machineNo;
             if (effMachine !== m.machineNo) return false;
-            if (!p.showCompleted && j.kind === "done") return false;
+            if (!p.showCompleted && j.kind === "completed") return false;
             if (q) {
               const hay = `${j.poNumber} ${j.ko || ""} ${j.description} ${m.machineNo}`.toLowerCase();
               if (!hay.includes(q)) return false;
@@ -313,7 +313,7 @@ export function GanttChart(p: GanttProps) {
     const avgUtil = groups.length
       ? Math.round((groups.reduce((s, g) => s + g.machine.utilization, 0) / groups.length) * 100)
       : 0;
-    const urgentCount = allJobs.filter((j) => j.overrunsMonth || j.conflict).length;
+    const urgentCount = allJobs.filter((j) => j.kind === "delayed" || j.overrunsMonth || j.conflict).length;
     return { activeLooms: groups.length, avgUtil, totalConfirmed, totalTarget, urgentCount };
   }, [groups]);
 
@@ -591,8 +591,8 @@ export function GanttChart(p: GanttProps) {
                             const left = s * dw + 2;
                             const width = Math.max(dw - 4, (e - s + 1) * dw - 4);
                             const simPct = calcSimPct(job, s, e, simOffset);
-                            const isUrgent = job.overrunsMonth || job.conflict;
-                            const isDone = job.kind === "done" || simPct >= 100;
+                            const isUrgent = job.kind === "delayed" || job.overrunsMonth || job.conflict;
+                            const isDone = job.kind === "completed" || simPct >= 100;
                             const fillBg = isUrgent
                               ? "linear-gradient(90deg, rgba(244,63,94,0.25), rgba(244,63,94,0.52))"
                               : isDone
@@ -640,7 +640,7 @@ export function GanttChart(p: GanttProps) {
                               const cx1 = x1 + Math.max(18, Math.abs(x2 - x1) * 0.4);
                               const cx2 = x2 - Math.max(18, Math.abs(x2 - x1) * 0.4);
                               const pathD = `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`;
-                              const pktColor = nextJob.overrunsMonth || nextJob.conflict ? "#F43F5E" : "#06B6D4";
+                              const pktColor = nextJob.kind === "delayed" || nextJob.overrunsMonth || nextJob.conflict ? "#F43F5E" : "#06B6D4";
                               return (
                                 <g key={`${prevJob.poNumber}-${nextJob.poNumber}`}>
                                   <path d={pathD} className="ptcc-dep-curve" stroke={pktColor} />
@@ -715,7 +715,7 @@ export function GanttLegend() {
         <span style={{ width: 10, height: 10, borderRadius: 3, background: "#10B981" }} /> Done
       </span>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-        <span style={{ width: 10, height: 10, borderRadius: 3, background: "#F43F5E" }} /> Urgent / Overrun
+        <span style={{ width: 10, height: 10, borderRadius: 3, background: "#F43F5E" }} /> Urgent / Delayed
       </span>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
         <span style={{ width: 10, height: 10, borderRadius: 3, background: "#F59E0B" }} /> Conflict / Manual (M)
