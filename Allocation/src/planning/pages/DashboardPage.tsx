@@ -13,6 +13,16 @@ const RED = "#DC2626";
 const GREY = "#B8C2BE";
 const GAUGE_COLORS = ["#0F3D3E", "#14B8A6", "#F59E0B", "#8B5CF6", "#64748B"];
 
+const normGauge = (s?: string | null) => String(s ?? "").trim().toUpperCase();
+
+function formatSharePct(fraction?: number): string {
+  const p = (fraction ?? 0) * 100;
+  if (p <= 0) return "0%";
+  if (p < 1) return `${p.toFixed(2)}%`;
+  if (p < 10) return `${p.toFixed(1)}%`;
+  return `${p.toFixed(0)}%`;
+}
+
 export default function DashboardPage() {
   return <PlanGate>{(doc, comp) => <Inner doc={doc} comp={comp} />}</PlanGate>;
 }
@@ -31,10 +41,31 @@ function Inner({ doc, comp }: { doc: NonNullable<ReturnType<typeof import("../Pl
   const machineData = comp.final.machineLoad.map(m => ({
     machine: String(m.machineNo), utilization: Math.round(m.utilization * 1000) / 10, produced: Math.round(producedByMachine.get(m.machineNo) ?? 0), remaining: Math.round(m.allocatedQty), flag: m.flag
   }));
-  const gaugeData = comp.final.gaugeSummary.filter(g => g.orders > 0 || g.demandHours > 0).map(g => {
-    const qty = comp.final.orders.filter(r => r.gauge === g.gauge).reduce((s, r) => s + (r.qty ?? 0), 0);
-    return { name: g.gauge, value: Math.round(qty), hours: Math.round(g.demandHours) };
-  });
+
+  const gaugeData = useMemo(() => {
+    const machineGauge = new Map<number, string>();
+    comp.final.machineLoad.forEach(m => machineGauge.set(m.machineNo, normGauge(m.gauge)));
+
+    return comp.final.gaugeSummary
+      .filter(g => g.orders > 0 || g.demandHours > 0)
+      .map(g => {
+        const targetGauge = normGauge(g.gauge);
+        const matchingOrders = comp.final.orders.filter(r => {
+          const orderGauge = normGauge(r.gauge);
+          const allocGauge = r.finalMachineNo !== null && r.finalMachineNo !== undefined ? machineGauge.get(r.finalMachineNo) : "";
+          return orderGauge === targetGauge || allocGauge === targetGauge;
+        });
+        const qty = matchingOrders.reduce((s, r) => s + (r.qty ?? r.remaining ?? 0), 0);
+        return {
+          name: g.gauge,
+          value: Math.round(qty),
+          hours: Math.round(g.demandHours),
+          orders: g.orders,
+        };
+      })
+      .filter(d => d.value > 0 || d.hours > 0);
+  }, [comp.final.gaugeSummary, comp.final.machineLoad, comp.final.orders]);
+
   const statusData = [
     { name: "Completed", value: t.completed, color: GREEN }, { name: "In progress", value: t.inProgress, color: AMBER },
     { name: "Not started", value: t.notStarted, color: GREY }, { name: "Unallocated", value: t.unallocated, color: RED }
@@ -80,7 +111,7 @@ function Inner({ doc, comp }: { doc: NonNullable<ReturnType<typeof import("../Pl
         <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={machineData}><CartesianGrid strokeDasharray="3 3" stroke="#EEE" /><XAxis dataKey="machine" fontSize={10} /><YAxis fontSize={11} /><Tooltip formatter={(v: unknown) => Number(v).toLocaleString()} /><Legend />
           <Bar dataKey="produced" stackId="a" fill={GREEN} name="Produced" /><Bar dataKey="remaining" stackId="a" fill={TEAL} name="Remaining (allocated)" /></BarChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Gauge-wise production distribution</h3><p className="pl-sub-t">Share of order quantity by gauge.</p>
-        <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={gaugeData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2} label={(e: { name?: string; percent?: number }) => `${e.name ?? ""} ${((e.percent ?? 0) * 100).toFixed(0)}%`}>{gaugeData.map((_, i) => <Cell key={i} fill={GAUGE_COLORS[i % GAUGE_COLORS.length]} />)}</Pie><Tooltip formatter={(v: unknown) => `${Number(v).toLocaleString()} m`} /></PieChart></ResponsiveContainer></div></div>
+        <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={gaugeData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2} minAngle={4} label={(e: { name?: string; percent?: number }) => `${e.name ?? ""} ${formatSharePct(e.percent)}`}>{gaugeData.map((_, i) => <Cell key={i} fill={GAUGE_COLORS[i % GAUGE_COLORS.length]} />)}</Pie><Tooltip formatter={(v: unknown, _name: unknown, props: { payload?: { hours?: number; orders?: number } }) => [`${Number(v).toLocaleString()} m (${props?.payload?.orders ?? 0} POs · ${props?.payload?.hours ?? 0} h)`, "Order Qty"]} /><Legend /></PieChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Completed vs pending orders</h3><p className="pl-sub-t">By order status.</p>
         <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={statusData} dataKey="value" nameKey="name" outerRadius={90} label={(e: { name?: string; value?: number }) => `${e.name ?? ""} ${e.value ?? 0}`}>{statusData.map((d, i) => <Cell key={i} fill={d.color} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Daily actual production (m)</h3><p className="pl-sub-t">From the uploaded production rolls matched to this month's POs.</p>
