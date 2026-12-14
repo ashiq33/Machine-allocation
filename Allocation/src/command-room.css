@@ -1,0 +1,422 @@
+/* Greenish Dark Project Command Room Theme
+   Place in Allocation/src/command-room.css and import it in Allocation/src/main.tsx (as the last CSS import) */
+
+:root {
+  --cr-bg: #050D0A;
+  --cr-bg-elevated: #081510;
+  --cr-panel: rgba(11, 27, 21, 0.88);
+  --cr-panel-solid: #0B1B15;
+  --cr-panel-hover: #10261E;
+  --cr-border: rgba(52, 211, 153, 0.16);
+  --cr-border-strong: rgba(52, 211, 153, 0.34);
+  --cr-text: #ECFDF5;
+  --cr-text-muted: #93B8A7;
+  --cr-text-dim: #5F8575;
+  --cr-emerald: #10B981;
+  --cr-mint: #34D399;
+  --cr-teal: #14B8A6;
+  --cr-amber: #F59E0B;
+  --cr-crimson: #F43F5E;
+  color-scheme: dark;
+  color: var(--cr-text);
+  background: var(--cr-bg);
+}
+
+html,
+body {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.12), transparent 42%),
+    radial-gradient(circle at 88% 12%, rgba(20, 184, 166, 0.08), transparent 38%),
+    var(--cr-bg) !important;
+  color: var(--cr-text) !important;
+}
+
+/* ==========================================================================
+   1. Main Production Reporting App Shell (app.css overrides)
+   ========================================================================== */
+.app-shell,
+.main-area,
+.page-content,
+.footer {
+  background: transparent !important;
+  color: var(--cr-text) !important;
+}
+
+.app-shell .sidebar,
+.app-shell .topbar {
+  background: rgba(8, 21, 16, 0.88) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: var(--cr-border) !important;
+  color: var(--cr-text) !important;
+}
+
+.app-shell .sidebar nav {
+  background: rgba(5, 13, 10, 0.82) !important;
+  border: 1px solid var(--cr-border) !important;
+}
+
+.app-shell .nav-item {
+  color: var(--cr-text-muted) !important;
+}
+
+.app-shell .nav-item:hover {
+  color: var(--cr-text) !important;
+  background: rgba(16, 185, 129, 0.1) !important;
+}
+
+.app-shell .nav-item.active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(20, 184, 166, 0.18)) !important;
+  color: #6EE7B7 !important;
+  border: 1px solid rgba(52, 211, 153, 0.4) !important;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.2) !important;
+}
+
+.brand-icon {
+  background: linear-gradient(135deg, #065F46, #10B981) !important;
+  color: #ECFDF5 !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.35) !important;
+}
+
+.page-title,
+.section-heading,
+.panel h2,
+.panel h3,
+.bento-card h3,
+.editorial-dashboard h1,
+.editorial-dashboard h2,
+.editorial-dashboard h3 {
+  color: var(--cr-text) !important;
+}
+
+.overview-kicker,
+.bento-top span,
+.field label,
+.muted {
+  color: var(--cr-text-muted) !important;
+}
+
+.hero-output {
+  background:
+    linear-gradient(135deg, rgba(6, 78, 59, 0.72), rgba(11, 27, 21, 0.94)) !important;
+  border: 1px solid var(--cr-border-strong) !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(52, 211, 153, 0.15) !important;
+  color: var(--cr-text) !important;
+}
+
+.hero-value,
+.hero-target,
+.hero-status {
+  color: var(--cr-text) !important;
+}
+
+.hero-meta {
+  color: #A7F3D0 !important;
+}
+
+.bento-card,
+.panel,
+.stat-card,
+.table-panel,
+.form-panel,
+.upload-panel,
+.settings-panel,
+.restricted-panel,
+.role-card,
+.login-card {
+  background: var(--cr-panel) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--cr-border) !important;
+  color: var(--cr-text) !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42) !important;
+}
+
+.bento-card:hover,
+.stat-card:hover {
+  border-color: var(--cr-border-strong) !important;
+}
+
+.segment-progress > span,
+.progress-track {
+  background: rgba(5, 13, 10, 0.85) !important;
+  border-color: var(--cr-border) !important;
+}
+
+.progress-fill,
+.bar.actual {
+  background: linear-gradient(90deg, #059669, #34D399) !important;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
+
+.bar.target {
+  background: rgba(148, 184, 167, 0.25) !important;
+}
+
+.stock-row,
+.data-rows > div {
+  border-color: rgba(52, 211, 153, 0.1) !important;
+}
+
+.dropzone {
+  background: rgba(5, 13, 10, 0.72) !important;
+  border: 1.5px dashed var(--cr-border-strong) !important;
+  color: var(--cr-text-muted) !important;
+}
+
+.login-screen,
+.login-stage {
+  background:
+    radial-gradient(circle at 25% 15%, rgba(16, 185, 129, 0.18), transparent 45%),
+    var(--cr-bg) !important;
+  color: var(--cr-text) !important;
+}
+
+/* ==========================================================================
+   2. Planning Module Shell & Components (planning.css overrides)
+   ========================================================================== */
+.pl-shell {
+  background: transparent !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-side {
+  background: linear-gradient(180deg, #07130E 0%, #050D0A 100%) !important;
+  border-right: 1px solid var(--cr-border) !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-brand-ico {
+  background: linear-gradient(135deg, #059669, #34D399) !important;
+  color: #03120C !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.4) !important;
+}
+
+.pl-group-title {
+  color: var(--cr-text-dim) !important;
+}
+
+.pl-link {
+  color: var(--cr-text-muted) !important;
+}
+
+.pl-link:hover {
+  background: rgba(16, 185, 129, 0.1) !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-link.active {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6EE7B7 !important;
+  border-left: 3px solid var(--cr-mint) !important;
+  box-shadow: inset 0 0 18px rgba(16, 185, 129, 0.12) !important;
+}
+
+.pl-main,
+.pl-content,
+.pl-foot {
+  background: transparent !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-top {
+  background: rgba(8, 21, 16, 0.86) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--cr-border) !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-title h1,
+.pl-title h2,
+.pl-card h2,
+.pl-card h3,
+.pl-card h4 {
+  color: var(--cr-text) !important;
+}
+
+.pl-sub-t,
+.pl-title p {
+  color: var(--cr-text-muted) !important;
+}
+
+.pl-card,
+.pl-kpi,
+.pl-machine-card,
+.pl-modal {
+  background: var(--cr-panel) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--cr-border) !important;
+  color: var(--cr-text) !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45) !important;
+}
+
+.pl-kpi .pl-kpi-l,
+.pl-kpi-sub {
+  color: var(--cr-text-muted) !important;
+}
+
+.pl-kpi .pl-kpi-v {
+  color: var(--cr-text) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-kpi.good {
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.12) !important;
+}
+
+.pl-kpi.warn {
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
+
+.pl-kpi.bad {
+  border-color: rgba(244, 63, 94, 0.45) !important;
+}
+
+/* Buttons, Inputs, Selects */
+.pl-btn,
+.btn,
+button.secondary {
+  background: rgba(13, 33, 25, 0.92) !important;
+  border: 1px solid var(--cr-border-strong) !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-btn:hover,
+.btn:hover {
+  border-color: var(--cr-mint) !important;
+  background: rgba(16, 185, 129, 0.16) !important;
+}
+
+.pl-btn.primary,
+.btn.primary,
+button[type="submit"] {
+  background: linear-gradient(135deg, #059669, #10B981) !important;
+  border-color: #34D399 !important;
+  color: #03150E !important;
+  font-weight: 700 !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.28) !important;
+}
+
+.pl-btn.danger {
+  background: rgba(244, 63, 94, 0.16) !important;
+  border-color: rgba(244, 63, 94, 0.5) !important;
+  color: #FDA4AF !important;
+}
+
+.pl-input,
+.pl-select,
+.search-box input,
+.select-wrap select,
+.field input,
+.field select,
+.field textarea,
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  background: rgba(5, 14, 10, 0.9) !important;
+  border: 1px solid var(--cr-border) !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-input:focus,
+.pl-select:focus,
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none !important;
+  border-color: var(--cr-mint) !important;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.2) !important;
+}
+
+/* Tables */
+.pl-tablewrap,
+.table-wrap {
+  background: rgba(7, 18, 14, 0.85) !important;
+  border: 1px solid var(--cr-border) !important;
+  border-radius: 10px;
+}
+
+table.pl-table,
+.table-wrap table {
+  color: var(--cr-text) !important;
+}
+
+table.pl-table th,
+.table-wrap th {
+  background: #0A1D16 !important;
+  color: #A7F3D0 !important;
+  border-bottom: 1px solid var(--cr-border-strong) !important;
+}
+
+table.pl-table td,
+.table-wrap td {
+  border-bottom: 1px solid rgba(52, 211, 153, 0.09) !important;
+  color: var(--cr-text) !important;
+}
+
+table.pl-table tr:hover td,
+.table-wrap tr:hover td {
+  background: rgba(16, 185, 129, 0.08) !important;
+}
+
+/* Tabs, Pills & Notices */
+.pl-tabs {
+  border-bottom: 1px solid var(--cr-border) !important;
+}
+
+.pl-tab {
+  color: var(--cr-text-muted) !important;
+}
+
+.pl-tab.active {
+  color: #6EE7B7 !important;
+  border-bottom-color: var(--cr-mint) !important;
+}
+
+.pl-pill.green {
+  background: rgba(16, 185, 129, 0.16) !important;
+  color: #6EE7B7 !important;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.pl-pill.amber {
+  background: rgba(245, 158, 11, 0.16) !important;
+  color: #FCD34D !important;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.pl-pill.red {
+  background: rgba(244, 63, 94, 0.16) !important;
+  color: #FDA4AF !important;
+  border: 1px solid rgba(244, 63, 94, 0.35);
+}
+
+.pl-pill.blue {
+  background: rgba(20, 184, 166, 0.16) !important;
+  color: #5EEAD4 !important;
+  border: 1px solid rgba(20, 184, 166, 0.35);
+}
+
+.pl-pill.grey {
+  background: rgba(148, 184, 167, 0.12) !important;
+  color: var(--cr-text-muted) !important;
+}
+
+.pl-notice {
+  background: rgba(11, 27, 21, 0.9) !important;
+  border: 1px solid var(--cr-border-strong) !important;
+  color: var(--cr-text) !important;
+}
+
+.pl-drop {
+  background: rgba(5, 14, 10, 0.78) !important;
+  border: 1.5px dashed var(--cr-border-strong) !important;
+  color: var(--cr-text-muted) !important;
+}
+
+.pl-empty {
+  color: var(--cr-text-dim) !important;
+}
