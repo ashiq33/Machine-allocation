@@ -501,7 +501,7 @@ export function GanttChart(p: GanttProps) {
             {/* Timeline Header */}
             <div className="ptcc-header">
               <div className="ptcc-corner" style={{ width: sidebarW, minWidth: sidebarW }}>
-                <span>Loom / Knit Order</span>
+                <span>Production Order/Knit Order</span>
                 <span className="ptcc-mono" style={{ color: "#06B6D4" }}>{range.days}D</span>
               </div>
               <div style={{ display: "flex" }}>
