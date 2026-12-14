@@ -11,7 +11,7 @@
   --ptcc-crimson: #F43F5E;
   --ptcc-text: #F4FFF9;
   --ptcc-muted: #BCE3D4;
-  --ptcc-dim: #8FBFA9;
+  --ptcc-dim: #95C4B0;
   background: radial-gradient(circle at 20% 0%, rgba(16, 185, 129, 0.12), transparent 45%), var(--ptcc-obsidian);
   color: var(--ptcc-text);
   border-radius: 14px;
@@ -118,7 +118,7 @@
 }
 
 .ptcc-ctrl:hover:not(:disabled) { border-color: rgba(52, 211, 153, 0.55); }
-.ptcc-ctrl:disabled { opacity: 0.45; cursor: not-allowed; }
+.ptcc-ctrl:disabled { opacity: 0.65; color: var(--ptcc-dim); cursor: not-allowed; }
 .ptcc-ctrl.holo-on { border-color: var(--ptcc-emerald); color: #A7F3D0; background: rgba(16, 185, 129, 0.2); box-shadow: 0 0 14px rgba(16, 185, 129, 0.3); }
 .ptcc-ctrl.play-on { border-color: var(--ptcc-emerald); color: #A7F3D0; background: rgba(16, 185, 129, 0.2); }
 
@@ -369,7 +369,7 @@
   width: 40px;
   text-align: center;
   background: var(--ptcc-emerald);
-  color: #022C22;
+  color: #022C22 !important;
   font-size: 9px;
   font-weight: 800;
   padding: 2px 3px;
