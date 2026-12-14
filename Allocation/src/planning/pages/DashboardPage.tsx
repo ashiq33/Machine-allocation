@@ -52,10 +52,11 @@ function Inner({ doc, comp }: { doc: NonNullable<ReturnType<typeof import("../Pl
         const targetGauge = normGauge(g.gauge);
         const matchingOrders = comp.final.orders.filter(r => {
           const orderGauge = normGauge(r.gauge);
-          const allocGauge = r.finalMachineNo !== null && r.finalMachineNo !== undefined ? machineGauge.get(r.finalMachineNo) : "";
+          const assignedMachine = r.machineNo ?? r.lockedMachine;
+          const allocGauge = assignedMachine !== null && assignedMachine !== undefined ? machineGauge.get(assignedMachine) : "";
           return orderGauge === targetGauge || allocGauge === targetGauge;
         });
-        const qty = matchingOrders.reduce((s, r) => s + (r.qty ?? r.remaining ?? 0), 0);
+        const qty = matchingOrders.reduce((s, r) => s + (r.qty ?? r.remainingQty ?? 0), 0);
         return {
           name: g.gauge,
           value: Math.round(qty),
