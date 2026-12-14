@@ -1,4 +1,4 @@
-/* Greenish Dark Project Command Room Theme — Complete Contrast & Surface Audit
+/* Greenish Dark Project Command Room Theme — Complete Desktop + Responsive Edition
    Place in Allocation/src/command-room.css and import it in Allocation/src/main.tsx (as the last CSS import) */
 
 :root {
@@ -372,7 +372,7 @@ a:hover {
 }
 
 /* ==========================================================================
-   2. Planning Module Shell & Components (planning.css overrides)
+   2. Planning Module Shell & Responsive Controls (planning.css overrides)
    ========================================================================== */
 .pl-shell {
   background: transparent !important;
@@ -385,10 +385,51 @@ a:hover {
   color: var(--cr-text) !important;
 }
 
+.pl-side.mobile-open {
+  box-shadow: 18px 0 44px rgba(0, 0, 0, 0.78) !important;
+}
+
 .pl-brand-ico {
   background: linear-gradient(135deg, #059669, #34D399) !important;
   color: #022C22 !important;
   box-shadow: 0 0 16px rgba(16, 185, 129, 0.4) !important;
+}
+
+.pl-collapse,
+.pl-signout {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border: 1px solid var(--cr-border) !important;
+  color: #A7F3D0 !important;
+}
+
+.pl-collapse:hover {
+  background: rgba(16, 185, 129, 0.28) !important;
+  color: #FFFFFF !important;
+}
+
+.pl-signout:hover {
+  background: rgba(244, 63, 94, 0.32) !important;
+  border-color: rgba(251, 113, 133, 0.55) !important;
+  color: #FFE4E6 !important;
+}
+
+/* Mobile & Tablet Hamburger Menu Button (.pl-burger) */
+.pl-burger {
+  background: rgba(14, 36, 27, 0.96) !important;
+  border: 1px solid var(--cr-border-strong) !important;
+  color: #A7F3D0 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+}
+
+.pl-burger:hover {
+  background: rgba(16, 185, 129, 0.24) !important;
+  border-color: var(--cr-mint) !important;
+  color: #FFFFFF !important;
+}
+
+.pl-burger svg {
+  stroke: currentColor !important;
+  color: inherit !important;
 }
 
 .pl-group-title {
