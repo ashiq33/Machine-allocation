@@ -1,4 +1,4 @@
-/* Greenish Dark Project Command Room Theme — Full Contrast Audit Edition
+/* Greenish Dark Project Command Room Theme — Complete Contrast & Surface Audit
    Place in Allocation/src/command-room.css and import it in Allocation/src/main.tsx (as the last CSS import) */
 
 :root {
@@ -144,10 +144,11 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--cr-text-muted) !important;
 }
 
-/* Dark Glass Cards & Panels */
+/* Dark Glass Cards, Panels, Sub-Grids & Sticky Action Bar */
 .bento-card,
 .panel,
 .stat-card,
+.monthly-card,
 .table-panel,
 .form-panel,
 .upload-panel,
@@ -167,9 +168,70 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48) !important;
 }
 
+.sticky-actions {
+  background: rgba(8, 21, 16, 0.96) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--cr-border-strong) !important;
+  color: var(--cr-text) !important;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+.resource-grid > div,
+.preview-grid > div,
+.calculated-row > div,
+.template-info,
+.whatsapp-preview {
+  background: rgba(7, 20, 15, 0.94) !important;
+  border: 1px solid var(--cr-border) !important;
+  color: var(--cr-text) !important;
+}
+
+.form-section-title > span,
+.guide-step span {
+  background: rgba(16, 185, 129, 0.22) !important;
+  border: 1px solid rgba(52, 211, 153, 0.48) !important;
+  color: #A7F3D0 !important;
+  font-weight: 700 !important;
+}
+
+.avatar {
+  background: rgba(16, 185, 129, 0.22) !important;
+  color: #A7F3D0 !important;
+  border: 1px solid rgba(52, 211, 153, 0.4) !important;
+}
+
+.stat-icon.blue,
+.upload-icon {
+  background: rgba(20, 184, 166, 0.2) !important;
+  color: #5EEAD4 !important;
+}
+
+.stat-icon.green,
+.metric-icon,
+.metric-icon.emerald {
+  background: rgba(16, 185, 129, 0.2) !important;
+  color: #6EE7B7 !important;
+}
+
+.stat-icon.orange,
+.metric-icon.amber {
+  background: rgba(245, 158, 11, 0.2) !important;
+  color: #FCD34D !important;
+}
+
+.stat-icon.purple {
+  background: rgba(139, 92, 246, 0.22) !important;
+  color: #DDD6FE !important;
+}
+
 .bento-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
 .panel :is(div, span, p, strong, b, small, h1, h2, h3, h4),
 .stat-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.monthly-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.resource-grid > div :is(div, span, p, strong, b, small),
+.preview-grid > div :is(div, span, p, strong, b, small),
+.calculated-row > div :is(div, span, p, strong, b, small),
 .hero-output :is(div, span, p, strong, b, small, h1, h2, h3, h4),
 .pl-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
 .pl-kpi :is(div, span, p, strong, b, small),
@@ -223,6 +285,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .segment-progress > span,
+.segment-progress i,
 .progress-track {
   background: rgba(5, 13, 10, 0.9) !important;
   border-color: var(--cr-border) !important;
@@ -234,7 +297,8 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
 }
 
-.bar.target {
+.bar.target,
+.legend-grey {
   background: rgba(188, 227, 212, 0.28) !important;
 }
 
@@ -253,24 +317,45 @@ a:hover {
   color: #A7F3D0;
 }
 
-/* Daily Reports Pills (.pill) */
-.pill.pill-green {
+/* Daily Reports Pills (.pill & .pill-*) */
+.pill.pill-green,
+.pill-green {
   background: rgba(16, 185, 129, 0.22) !important;
   color: #A7F3D0 !important;
   border: 1px solid rgba(52, 211, 153, 0.48) !important;
 }
 
-.pill.pill-amber {
+.pill.pill-yellow,
+.pill-yellow,
+.pill.pill-amber,
+.pill-amber {
   background: rgba(245, 158, 11, 0.22) !important;
   color: #FDE68A !important;
-  border: 1px solid rgba(251, 191, 36, 0.48) !important;
+  border: 1px solid rgba(251, 191, 36, 0.5) !important;
 }
 
-.pill.pill-red {
+.pill.pill-red,
+.pill-red {
   background: rgba(244, 63, 94, 0.22) !important;
   color: #FFE4E6 !important;
   border: 1px solid rgba(251, 113, 133, 0.5) !important;
 }
+
+/* Notices & Validation Banners (app.css) */
+.notice,
+.notice-success,
+.notice-warning,
+.notice-error,
+.validation-warning,
+.validation-error {
+  background: rgba(11, 27, 21, 0.94) !important;
+  color: var(--cr-text) !important;
+}
+
+.notice { border-color: rgba(45, 212, 191, 0.45) !important; color: #99F6E4 !important; }
+.notice-success { border-color: rgba(52, 211, 153, 0.5) !important; color: #A7F3D0 !important; }
+.notice-warning, .validation-warning { border-color: rgba(251, 191, 36, 0.55) !important; color: #FDE68A !important; }
+.notice-error, .validation-error { border-color: rgba(251, 113, 133, 0.55) !important; color: #FFE4E6 !important; }
 
 .dropzone {
   background: rgba(5, 13, 10, 0.82) !important;
@@ -380,6 +465,7 @@ label.pl-label-f {
 /* Buttons, Inputs, Selects */
 .pl-btn,
 .btn,
+.btn-secondary,
 button.secondary {
   background: rgba(14, 36, 27, 0.95) !important;
   border: 1px solid var(--cr-border-strong) !important;
@@ -387,13 +473,15 @@ button.secondary {
 }
 
 .pl-btn:hover:not(:disabled),
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled) {
   border-color: var(--cr-mint) !important;
   background: rgba(16, 185, 129, 0.22) !important;
 }
 
 .pl-btn:disabled,
-.btn:disabled {
+.btn:disabled,
+.btn-secondary:disabled {
   opacity: 0.68 !important;
   cursor: not-allowed;
 }
@@ -418,6 +506,7 @@ button[type="submit"] {
 .pl-select,
 .search-box input,
 .select-wrap select,
+.month-input,
 .field input,
 .field select,
 .field textarea,
