@@ -178,6 +178,7 @@ function ReportDetail({reports,role,onRefresh,onSaved}:{reports:Report[];role:Ro
   if(!r)return <div className="empty-state">Report not found. <Link to="/history" className="text-link">Return to history</Link></div>;
   const text=makeWhatsAppReport(r);
   const sapVsApm=buildSapVsApmRows(r);
+  const monthlyAchPct=achievement(r.monthlyProductionMtr,r.monthlyOrderMtr);
   const copy=async()=>{await navigator.clipboard.writeText(text);setCopied(true);setTimeout(()=>setCopied(false),1800);};
   const share=()=>window.open(`https://wa.me/?text=${encodeURIComponent(text)}`,"_blank","noopener,noreferrer");
   return <>
@@ -192,7 +193,12 @@ function ReportDetail({reports,role,onRefresh,onSaved}:{reports:Report[];role:Ro
       }
     />
     <div className="detail-actions"><span className={`pill ${r.status==="submitted"?"pill-green":"pill-yellow"}`}>{r.status}</span>{role==="admin"&&<Link className="btn btn-secondary" to={`/reports/${r.id}/edit`}>Edit report</Link>}<button className="btn btn-secondary" onClick={copy}><ClipboardList size={16}/>{copied?"Copied":"Copy WhatsApp text"}</button><button className="btn btn-whatsapp" onClick={share}><MessageCircle size={16}/> Share on WhatsApp</button></div>
-    <div className="stats-grid compact"><StatCard label="Daily production" value={number(r.dailyProductionMtr)} unit="MTR" icon={<Activity/>}/><StatCard label="Daily achievement" value={percent(achievement(r.dailyProductionMtr,r.dailyTargetMtr))} icon={<TrendingUp/>} tone="green"/><StatCard label="Monthly production" value={number(r.monthlyProductionMtr)} unit="MTR" icon={<BarChart3/>}/><StatCard label="Yarn stock difference" value={number(r.apmYarnKg-r.sapYarnKg,2)} unit="KG" icon={<Package/>}/></div>
+    <div className="stats-grid compact">
+      <StatCard label="Daily production" value={number(r.dailyProductionMtr)} unit="MTR" icon={<Activity/>}/>
+      <StatCard label="Daily achievement" value={percent(achievement(r.dailyProductionMtr,r.dailyTargetMtr))} icon={<TrendingUp/>} tone="green"/>
+      <StatCard label="Monthly production (APM)" value={number(r.monthlyProductionMtr)} unit="MTR" icon={<BarChart3/>}/>
+      <StatCard label="Monthly achievement" value={percent(monthlyAchPct)} icon={<TrendingUp/>} tone={monthlyAchPct>=100?"green":undefined}/>
+    </div>
     <section className="panel">
       <div className="panel-head"><div><h3>SAP vs APM Side-by-Side Reconciliation</h3><p>Direct variance between Physical / APM records and SAP</p></div></div>
       <div className="table-wrap">
@@ -214,8 +220,46 @@ function ReportDetail({reports,role,onRefresh,onSaved}:{reports:Report[];role:Ro
         </table>
       </div>
     </section>
-    <div className="detail-grid"><section className="panel"><h3>Production summary</h3><DataRows rows={[["Monthly order",`${number(r.monthlyOrderMtr)} MTR`],["Monthly production",`${number(r.monthlyProductionMtr)} MTR`],["Monthly weight",`${number(r.monthlyProductionKg,2)} KG`],["Monthly rolls",number(r.monthlyProductionRolls)],["SAP confirmation",`${number(r.sapConfirmationMtr)} MTR`],["Daily target",`${number(r.dailyTargetMtr)} MTR`],["Columbia production",`${number(r.columbiaMtr)} MTR`],["Columbia target",`${number(r.columbiaTargetMtr)} MTR`]]}/></section><section className="panel"><h3>Manpower and machines</h3><DataRows rows={[["Total manpower",`${r.totalPresent}/${r.totalRequired}`],["Shifting",`${r.shiftingPresent}/${r.shiftingRequired}`],["General",`${r.generalPresent}/${r.generalRequired}`],["Leave",number(r.leaveCount)],["Warping machines",number(r.warpingMachines)],["Knitting machines",number(r.knittingMachines)],["APM yarn stock",`${number(r.apmYarnKg,2)} KG`],["SAP yarn stock",`${number(r.sapYarnKg,2)} KG`]]}/></section></div>
-    <section className="panel"><h3>Stock details</h3><div className="table-wrap"><table><thead><tr><th>Category</th><th>MTR</th><th>KG</th><th>Rolls</th></tr></thead><tbody>{r.stocks.map(s=><tr key={s.category}><td>{s.category}</td><td>{number(s.mtr)}</td><td>{number(s.kg,2)}</td><td>{number(s.rolls)}</td></tr>)}</tbody></table></div></section>
+    <div className="detail-grid">
+      <section className="panel">
+        <h3>Production summary</h3>
+        <DataRows rows={[
+          ["Monthly order",`${number(r.monthlyOrderMtr)} MTR`],
+          ["Monthly production (APM)",`${number(r.monthlyProductionMtr)} MTR`],
+          ["Monthly achievement %",percent(monthlyAchPct)],
+          ["Monthly weight",`${number(r.monthlyProductionKg,2)} KG`],
+          ["Monthly rolls",number(r.monthlyProductionRolls)],
+          ["SAP confirmation",`${number(r.sapConfirmationMtr)} MTR`],
+          ["Daily target",`${number(r.dailyTargetMtr)} MTR`],
+          ["Columbia production",`${number(r.columbiaMtr)} MTR`],
+          ["Columbia target",`${number(r.columbiaTargetMtr)} MTR`]
+        ]}/>
+      </section>
+      <section className="panel">
+        <h3>Manpower and machines</h3>
+        <DataRows rows={[
+          ["Total manpower",`${r.totalPresent}/${r.totalRequired}`],
+          ["Shifting",`${r.shiftingPresent}/${r.shiftingRequired}`],
+          ["General",`${r.generalPresent}/${r.generalRequired}`],
+          ["Leave",number(r.leaveCount)],
+          ["Warping machines",number(r.warpingMachines)],
+          ["Knitting machines",number(r.knittingMachines)]
+        ]}/>
+      </section>
+    </div>
+    <section className="panel">
+      <h3>Stock details</h3>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Category</th><th>MTR</th><th>KG</th><th>Rolls</th></tr></thead>
+          <tbody>
+            {r.stocks.map(s=><tr key={s.category}><td>{s.category}</td><td>{number(s.mtr)}</td><td>{number(s.kg,2)}</td><td>{number(s.rolls)}</td></tr>)}
+            <tr key="APM Yarn Stock"><td><b>APM Yarn Stock</b></td><td>—</td><td>{number(r.apmYarnKg,2)}</td><td>—</td></tr>
+            <tr key="SAP Yarn Stock"><td><b>SAP Yarn Stock</b></td><td>—</td><td>{number(r.sapYarnKg,2)}</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     {r.remarks&&<section className="panel"><h3>Remarks</h3><p>{r.remarks}</p></section>}
     <section className="panel"><div className="panel-head"><div><h3>WhatsApp message</h3><p>Ready-to-share report text</p></div><button className="btn btn-secondary btn-small" onClick={copy}><ClipboardList size={14}/> Copy</button></div><pre className="whatsapp-preview">{text}</pre></section>
   </>;
@@ -239,7 +283,7 @@ function StockPage({reports}:{reports:Report[]}) {
   const r=reports[0];
   if(!r)return <><PageTitle title="Stock overview" subtitle="Stock position from the latest saved production report."/><div className="panel empty-state">No stock data is available yet.</div></>;
   const items=r.stocks;
-  return <><PageTitle title="Stock overview" subtitle={`Stock position from report dated ${dateLabel(r.reportingDate)}. Physical and SAP figures remain separate.`}/><div className="stats-grid"><StatCard label="Physical greige" value={number(items.find(s=>s.category==="Physical Greige")?.mtr??0)} unit="MTR" icon={<Warehouse/>}/><StatCard label="Glostom greige" value={number(items.find(s=>s.category==="Glostom Greige")?.mtr??0)} unit="MTR" icon={<Package/>}/><StatCard label="SAP greige" value={number(items.find(s=>s.category==="SAP Greige")?.mtr??0)} unit="MTR" icon={<BarChart3/>}/><StatCard label="Yarn stock difference" value={number(r.apmYarnKg-r.sapYarnKg,2)} unit="KG" icon={<Activity/>}/></div><section className="panel"><div className="panel-head"><div><h3>Fabric stock breakdown</h3><p>Latest reported quantities</p></div></div><div className="table-wrap"><table><thead><tr><th>Category</th><th>MTR</th><th>KG</th><th>Rolls</th></tr></thead><tbody>{items.map(s=><tr key={s.category}><td><b>{s.category}</b></td><td>{number(s.mtr)}</td><td>{number(s.kg,2)}</td><td>{number(s.rolls)}</td></tr>)}</tbody></table></div></section><section className="panel"><h3>Yarn stock reconciliation</h3><DataRows rows={[["APM yarn stock",`${number(r.apmYarnKg,2)} KG`],["SAP yarn stock",`${number(r.sapYarnKg,2)} KG`],["Difference",`${number(r.apmYarnKg-r.sapYarnKg,2)} KG`]]}/></section></>;
+  return <><PageTitle title="Stock overview" subtitle={`Stock position from report dated ${dateLabel(r.reportingDate)}. Physical and SAP figures remain separate.`}/><div className="stats-grid"><StatCard label="Physical greige" value={number(items.find(s=>s.category==="Physical Greige")?.mtr??0)} unit="MTR" icon={<Warehouse/>}/><StatCard label="Glostom greige" value={number(items.find(s=>s.category==="Glostom Greige")?.mtr??0)} unit="MTR" icon={<Package/>}/><StatCard label="SAP greige" value={number(items.find(s=>s.category==="SAP Greige")?.mtr??0)} unit="MTR" icon={<BarChart3/>}/><StatCard label="Yarn stock difference" value={number(r.apmYarnKg-r.sapYarnKg,2)} unit="KG" icon={<Activity/>}/></div><section className="panel"><div className="panel-head"><div><h3>Fabric & yarn stock breakdown</h3><p>Latest reported quantities</p></div></div><div className="table-wrap"><table><thead><tr><th>Category</th><th>MTR</th><th>KG</th><th>Rolls</th></tr></thead><tbody>{items.map(s=><tr key={s.category}><td><b>{s.category}</b></td><td>{number(s.mtr)}</td><td>{number(s.kg,2)}</td><td>{number(s.rolls)}</td></tr>)}<tr key="APM Yarn Stock"><td><b>APM Yarn Stock</b></td><td>—</td><td>{number(r.apmYarnKg,2)}</td><td>—</td></tr><tr key="SAP Yarn Stock"><td><b>SAP Yarn Stock</b></td><td>—</td><td>{number(r.sapYarnKg,2)}</td><td>—</td></tr></tbody></table></div></section><section className="panel"><h3>Yarn stock reconciliation</h3><DataRows rows={[["APM yarn stock",`${number(r.apmYarnKg,2)} KG`],["SAP yarn stock",`${number(r.sapYarnKg,2)} KG`],["Difference",`${number(r.apmYarnKg-r.sapYarnKg,2)} KG`]]}/></section></>;
 }
 
 function SettingsPage() {
