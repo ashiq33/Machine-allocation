@@ -6,22 +6,24 @@ import { GanttChart, GanttLegend } from "../GanttChart";
 import { buildGantt } from "../../lib/planning/plan";
 import { todayIso } from "../../lib/planning/dates";
 
-const TEAL = "#14B8A6";
-const AMBER = "#F59E0B";
-const GREEN = "#10B981";
-const RED = "#F43F5E";
-const GREY = "#648276";
-const GAUGE_COLORS = ["#10B981", "#14B8A6", "#F59E0B", "#34D399", "#648276"];
+const TEAL = "#2DD4BF";
+const AMBER = "#FBBF24";
+const GREEN = "#34D399";
+const RED = "#FB7185";
+const GREY = "#94B8A8";
+const GAUGE_COLORS = ["#34D399", "#2DD4BF", "#FBBF24", "#6EE7B7", "#A7F3D0"];
 
-const GRID_STROKE = "rgba(52, 211, 153, 0.12)";
-const AXIS_STROKE = "#7FA898";
+const GRID_STROKE = "rgba(52, 211, 153, 0.16)";
+const AXIS_STROKE = "#BCE3D4";
 const TOOLTIP_STYLE = {
-  backgroundColor: "#081510",
-  border: "1px solid rgba(52, 211, 153, 0.32)",
+  backgroundColor: "#07140F",
+  border: "1px solid rgba(52, 211, 153, 0.45)",
   borderRadius: 8,
-  color: "#ECFDF5",
+  color: "#F4FFF9",
   fontSize: 12,
 };
+const TOOLTIP_ITEM = { color: "#F4FFF9" };
+const TOOLTIP_LABEL = { color: "#6EE7B7", fontWeight: 700 };
 
 const normGauge = (s?: string | null) => String(s ?? "").trim().toUpperCase();
 
@@ -87,8 +89,8 @@ function Inner({ doc, comp }: { doc: NonNullable<ReturnType<typeof import("../Pl
     return Array.from(m.entries()).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([d, v]) => ({ date: d.slice(8, 10), produced: Math.round(v) }));
   }, [comp.rolls]);
   const planVsActual = [
-    { name: "Order qty", value: Math.round(t.totalOrderQty), color: "#059669" }, { name: "Planned (allocated)", value: Math.round(t.totalAllocatedQty), color: TEAL },
-    { name: "Actual produced", value: Math.round(t.totalConfirmedQty), color: "#34D399" }, { name: "Remaining", value: Math.round(t.totalRemainingQty), color: AMBER }
+    { name: "Order qty", value: Math.round(t.totalOrderQty), color: "#10B981" }, { name: "Planned (allocated)", value: Math.round(t.totalAllocatedQty), color: TEAL },
+    { name: "Actual produced", value: Math.round(t.totalConfirmedQty), color: "#6EE7B7" }, { name: "Remaining", value: Math.round(t.totalRemainingQty), color: AMBER }
   ];
 
   return <>
@@ -113,20 +115,20 @@ function Inner({ doc, comp }: { doc: NonNullable<ReturnType<typeof import("../Pl
 
     <div className="pl-grid pl-g2">
       <div className="pl-card"><h3>Order vs planned vs actual (m)</h3><p className="pl-sub-t">Planned = remaining quantity allocated to machines.</p>
-        <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={planVsActual}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="name" fontSize={11} stroke={AXIS_STROKE} /><YAxis fontSize={11} stroke={AXIS_STROKE} /><Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: unknown) => Number(v).toLocaleString()} />
+        <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={planVsActual}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="name" fontSize={11} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><YAxis fontSize={11} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_ITEM} labelStyle={TOOLTIP_LABEL} formatter={(v: unknown) => Number(v).toLocaleString()} />
           <Bar dataKey="value" radius={[6, 6, 0, 0]}>{planVsActual.map((d, i) => <Cell key={i} fill={d.color} />)}</Bar></BarChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Machine utilization (%)</h3><p className="pl-sub-t">Red = overloaded, amber = near limit, grey = idle.</p>
-        <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={machineData}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="machine" fontSize={10} stroke={AXIS_STROKE} /><YAxis fontSize={11} stroke={AXIS_STROKE} domain={[0, (max: number) => Math.max(100, Math.ceil(max / 10) * 10)]} /><Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: unknown) => `${Number(v)}%`} />
+        <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={machineData}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="machine" fontSize={10} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><YAxis fontSize={11} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} domain={[0, (max: number) => Math.max(100, Math.ceil(max / 10) * 10)]} /><Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_ITEM} labelStyle={TOOLTIP_LABEL} formatter={(v: unknown) => `${Number(v)}%`} />
           <Bar dataKey="utilization" radius={[5, 5, 0, 0]}>{machineData.map((d, i) => <Cell key={i} fill={d.flag === "OVERLOAD" ? RED : d.flag === "NEAR LIMIT" ? AMBER : d.flag.startsWith("IDLE") ? GREY : GREEN} />)}</Bar></BarChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Machine-wise allocation (m)</h3><p className="pl-sub-t">Produced so far vs remaining allocated.</p>
-        <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={machineData}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="machine" fontSize={10} stroke={AXIS_STROKE} /><YAxis fontSize={11} stroke={AXIS_STROKE} /><Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: unknown) => Number(v).toLocaleString()} /><Legend />
+        <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={machineData}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="machine" fontSize={10} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><YAxis fontSize={11} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_ITEM} labelStyle={TOOLTIP_LABEL} formatter={(v: unknown) => Number(v).toLocaleString()} /><Legend />
           <Bar dataKey="produced" stackId="a" fill={GREEN} name="Produced" /><Bar dataKey="remaining" stackId="a" fill={TEAL} name="Remaining (allocated)" /></BarChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Gauge-wise production distribution</h3><p className="pl-sub-t">Share of order quantity by gauge.</p>
-        <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={gaugeData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2} minAngle={4} label={(e: { name?: string; percent?: number }) => `${e.name ?? ""} ${formatSharePct(e.percent)}`}>{gaugeData.map((_, i) => <Cell key={i} fill={GAUGE_COLORS[i % GAUGE_COLORS.length]} />)}</Pie><Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: unknown, _name: unknown, props: { payload?: { hours?: number; orders?: number } }) => [`${Number(v).toLocaleString()} m (${props?.payload?.orders ?? 0} POs · ${props?.payload?.hours ?? 0} h)`, "Order Qty"]} /><Legend /></PieChart></ResponsiveContainer></div></div>
+        <div style={{ height: 270 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={gaugeData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2} minAngle={4} label={(e: { name?: string; percent?: number }) => `${e.name ?? ""} ${formatSharePct(e.percent)}`}>{gaugeData.map((_, i) => <Cell key={i} fill={GAUGE_COLORS[i % GAUGE_COLORS.length]} />)}</Pie><Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_ITEM} labelStyle={TOOLTIP_LABEL} formatter={(v: unknown, _name: unknown, props: { payload?: { hours?: number; orders?: number } }) => [`${Number(v).toLocaleString()} m (${props?.payload?.orders ?? 0} POs · ${props?.payload?.hours ?? 0} h)`, "Order Qty"]} /><Legend /></PieChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Completed vs pending orders</h3><p className="pl-sub-t">By order status.</p>
-        <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={statusData} dataKey="value" nameKey="name" outerRadius={90} label={(e: { name?: string; value?: number }) => `${e.name ?? ""} ${e.value ?? 0}`}>{statusData.map((d, i) => <Cell key={i} fill={d.color} />)}</Pie><Tooltip contentStyle={TOOLTIP_STYLE} /></PieChart></ResponsiveContainer></div></div>
+        <div style={{ height: 260 }}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={statusData} dataKey="value" nameKey="name" outerRadius={90} label={(e: { name?: string; value?: number }) => `${e.name ?? ""} ${e.value ?? 0}`}>{statusData.map((d, i) => <Cell key={i} fill={d.color} />)}</Pie><Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_ITEM} labelStyle={TOOLTIP_LABEL} /></PieChart></ResponsiveContainer></div></div>
       <div className="pl-card"><h3>Daily actual production (m)</h3><p className="pl-sub-t">From the uploaded production rolls matched to this month's POs.</p>
-        <div style={{ height: 260 }}>{daily.length === 0 ? <div className="pl-empty">No production confirmations uploaded yet.</div> : <ResponsiveContainer width="100%" height="100%"><LineChart data={daily}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="date" fontSize={11} stroke={AXIS_STROKE} /><YAxis fontSize={11} stroke={AXIS_STROKE} /><Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: unknown) => Number(v).toLocaleString()} /><Line type="monotone" dataKey="produced" stroke="#34D399" strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer>}</div></div>
+        <div style={{ height: 260 }}>{daily.length === 0 ? <div className="pl-empty">No production confirmations uploaded yet.</div> : <ResponsiveContainer width="100%" height="100%"><LineChart data={daily}><CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} /><XAxis dataKey="date" fontSize={11} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><YAxis fontSize={11} stroke={AXIS_STROKE} tick={{ fill: AXIS_STROKE }} /><Tooltip contentStyle={TOOLTIP_STYLE} itemStyle={TOOLTIP_ITEM} labelStyle={TOOLTIP_LABEL} formatter={(v: unknown) => Number(v).toLocaleString()} /><Line type="monotone" dataKey="produced" stroke="#34D399" strokeWidth={2} dot={false} /></LineChart></ResponsiveContainer>}</div></div>
     </div>
   </>;
 }
