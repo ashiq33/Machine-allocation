@@ -1,9 +1,11 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PlanDoc, GanttData, GanttJob, Computed } from "../lib/planning/plan";
 import { addDaysIso, isoToDays, isWorkingDay } from "../lib/planning/dates";
 import { dshort } from "./ui";
+import "./telemetry-gantt.css";
 
 export type GanttView = "daily" | "weekly" | "monthly";
+type TelemetryMode = "detailed" | "swimlane";
 
 export interface GanttProps {
   doc: PlanDoc;
@@ -13,200 +15,710 @@ export interface GanttProps {
   dayWidth: number;
   view: GanttView;
   rowHeight?: number;
-  machineNos?: number[]; // filter
+  machineNos?: number[];
   search?: string;
   showCompleted?: boolean;
   selected?: string | null;
-  collapsed?: string[]; // machine numbers whose rows are folded
+  collapsed?: string[];
   onToggleMachine?: (machineNo: number) => void;
   onSelect?: (po: string) => void;
-  compact?: boolean; // dashboard: no description column
+  compact?: boolean;
+  onReschedule?: (poNumber: string, startIso: string, endIso: string, machineNo?: number) => void;
 }
 
-export function ganttRange(doc: PlanDoc, data: GanttData): { start: string; end: string; days: number } {
-  let start = doc.params.planStart;
-  let end = doc.params.planEnd;
-  data.jobs.forEach(j => {
-    const s = j.actualStart && j.actualStart < j.start ? j.actualStart : j.start;
-    if (s < start) start = s;
-    if (j.end > end) end = j.end;
-  });
-  doc.downtime.forEach(d => { if (d.end >= doc.params.planStart && d.start <= end) { if (d.start < start) start = d.start; if (d.end > end) end = d.end; } });
-  return { start, end, days: isoToDays(end) - isoToDays(start) + 1 };
+const KIND_LABEL: Record<GanttJob["kind"], string> = {
+  done: "Done",
+  active: "In progress",
+  planned: "Scheduled",
+  unallocated: "Unallocated",
+};
+
+function calcSimPct(job: GanttJob, s: number, e: number, simOffsetDays: number): number {
+  const basePct = Math.max(0, Math.min(100, Math.round((job.percent ?? 0) * 100)));
+  if (simOffsetDays > 0 && job.kind !== "done") {
+    return Math.min(100, Math.max(basePct, Math.round(((simOffsetDays - s) / Math.max(1, e - s + 1)) * 100)));
+  }
+  return basePct;
 }
-
-const KIND_LABEL: Record<GanttJob["kind"], string> = { planned: "Not started", progress: "In progress", completed: "Completed", delayed: "Delayed" };
-
-export function jobTooltip(j: GanttJob, gauge: string): string {
-  return [
-    `PO ${j.poNumber}${j.ko ? "  (KO " + j.ko + ")" : ""}`, j.description, `Machine ${j.machineNo} (${gauge})`,
-    `Planned: ${dshort(j.start)} - ${dshort(j.end)}${j.manualSchedule ? " (manual dates)" : ""}`,
-    j.actualStart ? `Production: ${dshort(j.actualStart)} - ${dshort(j.actualEnd)}` : "",
-    `Planned qty ${Math.round(j.qty).toLocaleString()} m`, `Completed ${Math.round(j.confirmed).toLocaleString()} m`, `Remaining ${Math.round(j.remaining).toLocaleString()} m`,
-    `Progress ${(j.percent * 100).toFixed(0)}%`, `Status: ${KIND_LABEL[j.kind]}`,
-    j.overrunsMonth ? "Finishes after the month end" : "", j.conflict ? "CONFLICT with another job or downtime" : "", j.manualMachine ? "Machine set manually" : ""
-  ].filter(Boolean).join("\n");
-}
-
-export const COL_MACHINE = 74;
-export const COL_PO = 112;
-export const COL_DESC = 210;
 
 interface RowProps {
   job: GanttJob;
   gauge: string;
-  start: number; // day index of bar start (incl. real production before the plan)
+  start: number;
   end: number;
   dayWidth: number;
   rowH: number;
   days: number;
   selected: boolean;
   compact: boolean;
+  sidebarW: number;
+  simOffsetDays: number;
   onSelect?: (po: string) => void;
+  onDragStart?: (e: React.PointerEvent, job: GanttJob, mode: "move" | "left" | "right") => void;
 }
 
-// One row per order. Memoised so scrolling, hovering or selecting another order never re-renders all rows (no flicker).
-const OrderRow = memo(function OrderRow(p: RowProps) {
-  const { job, dayWidth, rowH } = p;
-  const w = Math.max(dayWidth - 1, (p.end - p.start + 1) * dayWidth - 1);
-  const pctText = `${Math.round(job.percent * 100)}%`;
-  const showText = w > 62;
-  return <div className={`gt-orow ${p.selected ? "sel" : ""}`} style={{ height: rowH }}>
-    <div className="gt-cell" style={{ width: COL_MACHINE, left: 0, color: "#78857f" }}>{job.machineNo}</div>
-    <div className="gt-cell gt-c-po" style={{ width: COL_PO, left: COL_MACHINE }} onClick={() => p.onSelect?.(job.poNumber)}><div style={{ lineHeight: 1.15 }}><b>{job.poNumber}</b>{job.ko !== "" && <small style={{ display: "block", color: "#78857f", fontSize: 10.5 }}>KO {job.ko}</small>}</div></div>
-    {!p.compact && <div className="gt-cell gt-c-desc" style={{ width: COL_DESC, left: COL_MACHINE + COL_PO }} title={job.description} onClick={() => p.onSelect?.(job.poNumber)}>{job.description}</div>}
-    <div className="gt-track" style={{ width: p.days * dayWidth, height: rowH }}>
-      <div className={`gt-bar2 ${job.kind} ${job.conflict ? "conflict" : ""} ${p.selected ? "sel" : ""}`} title={jobTooltip(job, p.gauge)} onClick={() => p.onSelect?.(job.poNumber)}
-        style={{ left: p.start * dayWidth, width: w, top: 6, height: rowH - 12 }}>
-        <div className="gt-prog" style={{ width: `${job.percent * 100}%` }} />
-        {job.manualMachine || job.manualSchedule ? <i className="gt-m">M</i> : null}
-        <span>{showText ? `${pctText}${w > 120 ? ` - ${Math.round(job.confirmed).toLocaleString()} / ${Math.round(job.qty).toLocaleString()} m` : ""}` : ""}</span>
+const OrderRow = memo(function OrderRow({
+  job,
+  gauge,
+  start,
+  end,
+  dayWidth,
+  rowH,
+  days,
+  selected,
+  compact,
+  sidebarW,
+  simOffsetDays,
+  onSelect,
+  onDragStart,
+}: RowProps) {
+  const s = Math.max(0, start);
+  const e = Math.min(days - 1, Math.max(s, end));
+  const left = s * dayWidth + 2;
+  const width = Math.max(dayWidth - 4, (e - s + 1) * dayWidth - 4);
+  const simPct = calcSimPct(job, s, e, simOffsetDays);
+
+  const isUrgent = job.overrunsMonth || job.conflict;
+  const isDone = job.kind === "done" || simPct >= 100;
+  const barCls = [
+    "ptcc-bar",
+    isUrgent ? "urgent" : "",
+    isDone ? "done" : "",
+    job.conflict ? "conflict" : "",
+    selected ? "sel" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const fillBg = isUrgent
+    ? "linear-gradient(90deg, rgba(244,63,94,0.25), rgba(244,63,94,0.52))"
+    : isDone
+      ? "linear-gradient(90deg, rgba(16,185,129,0.25), rgba(16,185,129,0.52))"
+      : "linear-gradient(90deg, rgba(6,182,212,0.22), rgba(6,182,212,0.48))";
+  const waveColor = isUrgent ? "#F43F5E" : isDone ? "#10B981" : "#06B6D4";
+  const modeTag = job.manualMachine || job.manualSchedule ? "M" : "A";
+  const producedEst = Math.round((job.qty * simPct) / 100);
+
+  return (
+    <div className="ptcc-row" style={{ height: rowH }}>
+      <div className="ptcc-rleft" style={{ width: sidebarW, minWidth: sidebarW }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <span className="ptcc-mono" style={{ fontSize: 12, fontWeight: 700, color: isUrgent ? "#FDA4AF" : "#F8FAFC" }}>
+            {job.poNumber}
+          </span>
+          <span className="ptcc-mono" style={{ fontSize: 10, color: "#64748B" }}>
+            {job.ko || gauge}
+          </span>
+        </div>
+        {!compact && (
+          <div
+            style={{
+              fontSize: 11,
+              color: "#94A3B8",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+            title={job.description}
+          >
+            {job.description || KIND_LABEL[job.kind]}
+          </div>
+        )}
+      </div>
+
+      <div
+        className="ptcc-track"
+        style={{
+          backgroundImage: `repeating-linear-gradient(to right, transparent 0, transparent ${dayWidth - 1}px, rgba(148,163,184,0.06) ${dayWidth - 1}px, rgba(148,163,184,0.06) ${dayWidth}px)`,
+        }}
+      >
+        <div
+          className={barCls}
+          data-po={job.poNumber}
+          style={{ left, width, height: Math.max(28, rowH - 14) }}
+          onClick={() => onSelect?.(job.poNumber)}
+          onPointerDown={(ev) => onDragStart?.(ev, job, "move")}
+          title={`PO ${job.poNumber}${job.ko ? ` (${job.ko})` : ""} · ${producedEst.toLocaleString()} / ${job.qty.toLocaleString()} m (${simPct}%)`}
+        >
+          <div className="ptcc-fill" style={{ width: `${simPct}%` }}>
+            <div style={{ position: "absolute", inset: 0, background: fillBg }} />
+            <svg className="ptcc-wave" viewBox="0 0 20 40" preserveAspectRatio="none">
+              <path d="M10,0 Q18,10 10,20 T10,40 L0,40 L0,0 Z" fill={waveColor} fillOpacity="0.48" />
+            </svg>
+          </div>
+          <div
+            style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 7, cursor: "ew-resize", zIndex: 4 }}
+            onPointerDown={(ev) => {
+              ev.stopPropagation();
+              onDragStart?.(ev, job, "left");
+            }}
+          />
+          <div className="ptcc-bar-content">
+            <span
+              className="ptcc-mono"
+              style={{
+                fontSize: 9,
+                fontWeight: 700,
+                padding: "1px 4px",
+                borderRadius: 4,
+                background: modeTag === "M" ? "rgba(245,158,11,0.22)" : "rgba(6,182,212,0.22)",
+                color: modeTag === "M" ? "#FCD34D" : "#67E8F9",
+                border: `1px solid ${modeTag === "M" ? "rgba(245,158,11,0.45)" : "rgba(6,182,212,0.4)"}`,
+              }}
+            >
+              {modeTag}
+            </span>
+            <span className="ptcc-mono" style={{ fontSize: 11, fontWeight: 700, color: "#F8FAFC", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {job.poNumber}
+            </span>
+            <span className="ptcc-mono" style={{ fontSize: 10, color: "#CBD5E1", flexShrink: 0 }}>
+              {simPct}%
+            </span>
+          </div>
+          <div
+            style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 7, cursor: "ew-resize", zIndex: 4 }}
+            onPointerDown={(ev) => {
+              ev.stopPropagation();
+              onDragStart?.(ev, job, "right");
+            }}
+          />
+        </div>
       </div>
     </div>
-  </div>;
+  );
 });
 
 export function GanttChart(p: GanttProps) {
-  const { doc, comp, data, today, dayWidth, view } = p;
-  const rowH = p.rowHeight ?? 34;
   const compact = Boolean(p.compact);
-  const range = useMemo(() => ganttRange(doc, data), [doc, data]);
-  const hol = useMemo(() => (doc.params.holidays ?? []).map(h => h.date), [doc.params.holidays]);
-  const term = (p.search ?? "").trim().toLowerCase();
-  const collapsed = p.collapsed ?? [];
-  const scroller = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; left: number } | null>(null);
-  const leftW = COL_MACHINE + COL_PO + (compact ? 0 : COL_DESC);
+  const rowH = p.rowHeight ?? (compact ? 42 : 54);
+  const sidebarW = compact ? 200 : 270;
+  const dw = p.dayWidth;
+
+  const [telemetryMode, setTelemetryMode] = useState<TelemetryMode>("detailed");
+  const [holo, setHolo] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<1 | 5 | 15>(1);
+  const [simOffset, setSimOffset] = useState(0);
+  const [localOverrides, setLocalOverrides] = useState<Record<string, { start: string; end: string; machineNo: number }>>({});
+  const [undoStack, setUndoStack] = useState<Array<Record<string, { start: string; end: string; machineNo: number }>>>([]);
+  const [toast, setToast] = useState<string>("");
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const range = useMemo(() => {
+    let start = p.doc.params.planStart || p.today;
+    let end = p.doc.params.planEnd || addDaysIso(start, 30);
+    for (const j of p.data.jobs) {
+      const s = j.actualStart || j.start;
+      const e = j.actualEnd || j.end;
+      if (s && s < start) start = s;
+      if (e && e > end) end = e;
+    }
+    const days = Math.max(1, isoToDays(end) - isoToDays(start) + 1);
+    return { start, end, days };
+  }, [p.doc.params.planStart, p.doc.params.planEnd, p.today, p.data.jobs]);
+
+  const idx = useCallback((iso: string) => isoToDays(iso) - isoToDays(range.start), [range.start]);
+  const todayIdx = useMemo(() => Math.max(0, Math.min(range.days - 1, idx(p.today) + simOffset)), [idx, p.today, range.days, simOffset]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      setSimOffset((prev) => {
+        const next = prev + 0.1 * speed;
+        return idx(p.today) + next >= range.days ? 0 : next;
+      });
+    }, 180);
+    return () => window.clearInterval(id);
+  }, [playing, speed, idx, p.today, range.days]);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((st) => {
+      if (!st.length) return st;
+      const last = st[st.length - 1];
+      setLocalOverrides(last);
+      setToast("Reverted last drag adjustment");
+      return st.slice(0, -1);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [handleUndo]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(""), 2600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const holidaySet = useMemo(() => new Set(p.doc.params.holidays.map((h) => h.date)), [p.doc.params.holidays]);
 
   const groups = useMemo(() => {
-    const machines = comp.final.machineLoad.filter(m => !p.machineNos || p.machineNos.indexOf(m.machineNo) >= 0);
-    return machines.map(m => {
-      let jobs = data.jobs.filter(j => j.machineNo === m.machineNo && (p.showCompleted !== false || j.kind !== "completed"));
-      if (term) jobs = jobs.filter(j => j.poNumber.toLowerCase().includes(term) || j.ko.toLowerCase().includes(term) || j.description.toLowerCase().includes(term));
-      jobs = jobs.slice().sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.poNumber.localeCompare(b.poNumber)));
-      return { machine: m, jobs };
-    }).filter(g => !term || g.jobs.length > 0);
-  }, [comp.final.machineLoad, data.jobs, p.machineNos, p.showCompleted, term]);
+    const q = (p.search ?? "").trim().toLowerCase();
+    const machineFilter = p.machineNos?.length ? new Set(p.machineNos) : null;
+    const loads = p.comp.final.machineLoad;
 
-  const dayList = useMemo(() => { const l: string[] = []; for (let i = 0; i < range.days; i++) l.push(addDaysIso(range.start, i)); return l; }, [range]);
-  const idx = useCallback((iso: string) => isoToDays(iso) - isoToDays(range.start), [range.start]);
-  const showDayLabel = (i: number) => (view === "daily" ? true : view === "weekly" ? i % 7 === 0 : i % 5 === 0);
-  const trackW = range.days * dayWidth;
-  const monthSpans = useMemo(() => {
-    const out: Array<{ label: string; from: number; len: number }> = [];
-    dayList.forEach((d, i) => {
-      const label = new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
-      const last = out[out.length - 1];
-      if (last && last.label === label) last.len += 1; else out.push({ label, from: i, len: 1 });
-    });
-    return out;
-  }, [dayList]);
+    return loads
+      .filter((m) => !machineFilter || machineFilter.has(m.machineNo))
+      .map((m) => {
+        const jobs = p.data.jobs
+          .filter((j) => {
+            const effMachine = localOverrides[j.poNumber]?.machineNo ?? j.machineNo;
+            if (effMachine !== m.machineNo) return false;
+            if (!p.showCompleted && j.kind === "done") return false;
+            if (q) {
+              const hay = `${j.poNumber} ${j.ko || ""} ${j.description} ${m.machineNo}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .map((j) => {
+            const ov = localOverrides[j.poNumber];
+            return ov ? { ...j, start: ov.start, end: ov.end, machineNo: ov.machineNo } : j;
+          })
+          .sort((a, b) => {
+            const as = a.actualStart || a.start;
+            const bs = b.actualStart || b.start;
+            return as < bs ? -1 : as > bs ? 1 : 0;
+          });
+        return { machine: m, jobs };
+      });
+  }, [p.comp.final.machineLoad, p.data.jobs, p.machineNos, p.showCompleted, p.search, localOverrides]);
 
-  // scroll to "today" when the chart opens, keep the position otherwise
-  const scrolled = useRef(false);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || scrolled.current) return;
-    scrolled.current = true;
-    if (today >= range.start && today <= range.end) el.scrollLeft = Math.max(0, idx(today) * dayWidth - 160);
-  }, [today, range, idx, dayWidth]);
+  const dailyLoads = useMemo(() => {
+    const counts = Array.from({ length: range.days }, () => 0);
+    for (const g of groups) {
+      for (const j of g.jobs) {
+        const s = Math.max(0, idx(j.actualStart || j.start));
+        const e = Math.min(range.days - 1, idx(j.actualEnd || j.end));
+        for (let d = s; d <= e; d++) counts[d] += 1;
+      }
+    }
+    return counts;
+  }, [groups, idx, range.days]);
 
-  // drag the chart with the mouse to scroll sideways
-  const onDown = (e: { clientX: number; target: unknown; button?: number }) => {
-    const t = e.target as { closest?: (s: string) => unknown } | null;
-    if (!scroller.current || (t && t.closest && t.closest(".gt-bar2"))) return;
-    drag.current = { x: e.clientX, left: scroller.current.scrollLeft };
-    scroller.current.classList.add("dragging");
+  const kpis = useMemo(() => {
+    const allJobs = groups.flatMap((g) => g.jobs);
+    const totalTarget = allJobs.reduce((s, j) => s + j.qty, 0);
+    const totalConfirmed = allJobs.reduce((s, j) => s + j.confirmed, 0);
+    const avgUtil = groups.length
+      ? Math.round((groups.reduce((s, g) => s + g.machine.utilization, 0) / groups.length) * 100)
+      : 0;
+    const urgentCount = allJobs.filter((j) => j.overrunsMonth || j.conflict).length;
+    return { activeLooms: groups.length, avgUtil, totalConfirmed, totalTarget, urgentCount };
+  }, [groups]);
+
+  const onDragStart = useCallback(
+    (ev: React.PointerEvent, job: GanttJob, mode: "move" | "left" | "right") => {
+      if (compact) return;
+      const startX = ev.clientX;
+      const origStart = job.actualStart || job.start;
+      const origEnd = job.actualEnd || job.end;
+      const origDur = Math.max(1, isoToDays(origEnd) - isoToDays(origStart) + 1);
+
+      const onUp = (upEv: PointerEvent) => {
+        window.removeEventListener("pointerup", onUp);
+        const dx = upEv.clientX - startX;
+        const deltaDays = Math.round(dx / dw);
+        if (deltaDays === 0) return;
+
+        let newStart = origStart;
+        let newEnd = origEnd;
+        if (mode === "move") {
+          newStart = addDaysIso(origStart, deltaDays);
+          newEnd = addDaysIso(origEnd, deltaDays);
+        } else if (mode === "right") {
+          const nd = Math.max(1, origDur + deltaDays);
+          newEnd = addDaysIso(origStart, nd - 1);
+        } else if (mode === "left") {
+          const shift = Math.min(origDur - 1, deltaDays);
+          newStart = addDaysIso(origStart, shift);
+        }
+
+        setUndoStack((st) => [...st.slice(-19), localOverrides]);
+        setLocalOverrides((prev) => ({
+          ...prev,
+          [job.poNumber]: { start: newStart, end: newEnd, machineNo: job.machineNo },
+        }));
+        p.onReschedule?.(job.poNumber, newStart, newEnd, job.machineNo);
+        setToast(`Rescheduled PO ${job.poNumber}: ${dshort(newStart)} – ${dshort(newEnd)}`);
+      };
+      window.addEventListener("pointerup", onUp);
+    },
+    [compact, dw, localOverrides, p]
+  );
+
+  const showDayLabel = (i: number) => {
+    if (p.view === "daily") return true;
+    if (p.view === "weekly") return i % 2 === 0;
+    return i % 5 === 0;
   };
-  const onMove = (e: { clientX: number }) => { if (drag.current && scroller.current) scroller.current.scrollLeft = drag.current.left - (e.clientX - drag.current.x); };
-  const onUp = () => { drag.current = null; scroller.current?.classList.remove("dragging"); };
 
-  const dayHeaderH = 40;
-  const monthHeaderH = 22;
-  return <div className="gt-scroll2" ref={scroller} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={onUp}>
-    <div style={{ width: leftW + trackW, position: "relative" }}>
-      {/* header: month row + day row; the left columns stay fixed while the dates scroll */}
-      <div className="gt-hd" style={{ height: monthHeaderH + dayHeaderH }}>
-        <div className="gt-hl" style={{ width: leftW, height: monthHeaderH + dayHeaderH }}>
-          <div className="gt-hc" style={{ width: COL_MACHINE, left: 0 }}>Machine</div>
-          <div className="gt-hc" style={{ width: COL_PO, left: COL_MACHINE }}>PO / KO</div>
-          {!compact && <div className="gt-hc" style={{ width: COL_DESC, left: COL_MACHINE + COL_PO }}>Description</div>}
-        </div>
-        <div style={{ position: "relative", width: trackW, height: monthHeaderH + dayHeaderH }}>
-          {monthSpans.map(m => <div key={m.label + m.from} className="gt-month" style={{ left: m.from * dayWidth, width: m.len * dayWidth, height: monthHeaderH }}>{m.len * dayWidth > 70 ? m.label : ""}</div>)}
-          {dayList.map((d, i) => {
-            const off = !isWorkingDay(d, doc.params.weekendCode, hol);
-            const isHol = hol.indexOf(d) >= 0;
-            return <div key={d} className={`gt-day2 ${off ? "off" : ""} ${isHol ? "hol" : ""} ${d === today ? "today" : ""} ${d > doc.params.planEnd ? "over" : ""}`}
-              style={{ left: i * dayWidth, width: dayWidth, top: monthHeaderH, height: dayHeaderH }} title={`${d}${isHol ? " (holiday)" : off ? " (day off)" : ""}`}>
-              {showDayLabel(i) ? <>{view === "daily" ? new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { weekday: "narrow", timeZone: "UTC" }) : ""}<br /><b>{d.slice(8, 10)}</b></> : ""}
-            </div>;
-          })}
-        </div>
-      </div>
+  const currentBeaconDay = addDaysIso(range.start, Math.floor(todayIdx));
 
-      <div style={{ position: "relative" }}>
-        {/* overlays on the date area only: non-working days, holidays, month end, today */}
-        <div style={{ position: "absolute", left: leftW, top: 0, bottom: 0, width: trackW, pointerEvents: "none", zIndex: 1 }}>
-          {dayList.map((d, i) => (!isWorkingDay(d, doc.params.weekendCode, hol) ? <div key={d} className="gt-ov gt-off2" style={{ left: i * dayWidth, width: dayWidth }} /> : null))}
-          {doc.params.planEnd >= range.start && doc.params.planEnd <= range.end && <div className="gt-ov gt-monthend2" style={{ left: (idx(doc.params.planEnd) + 1) * dayWidth - 1 }} />}
-          {today >= range.start && today <= range.end && <div className="gt-ov gt-today2" style={{ left: idx(today) * dayWidth + dayWidth / 2 - 1 }} />}
-        </div>
-
-        {groups.map(g => {
-          const isCollapsed = collapsed.indexOf(String(g.machine.machineNo)) >= 0;
-          const downs = doc.downtime.filter(d => d.machineNo === g.machine.machineNo && d.end >= range.start && d.start <= range.end);
-          return <div key={g.machine.machineNo} className="gt-grp">
-            <div className="gt-ghead" style={{ height: 28 }}>
-              <div className="gt-gleft" style={{ width: leftW }} onClick={() => p.onToggleMachine?.(g.machine.machineNo)}>
-                <span className="gt-caret">{isCollapsed ? "+" : "-"}</span><b>{g.machine.machineNo}</b><span className="pl-pill grey" style={{ marginLeft: 6 }}>{g.machine.gauge}</span><span className={`pl-pill ${g.machine.workingHours === 24 ? "violet" : "grey"}`} style={{ marginLeft: 4 }}>{g.machine.workingHours}h</span>
-                <small>{g.jobs.length} order{g.jobs.length === 1 ? "" : "s"} - {(g.machine.utilization * 100).toFixed(0)}%{g.machine.flag === "OVERLOAD" ? " OVERLOAD" : ""}</small>
-              </div>
-              <div className="gt-gtrack" style={{ width: trackW, height: 28 }}>
-                <div className={`gt-load ${g.machine.flag === "OVERLOAD" ? "bad" : g.machine.flag === "NEAR LIMIT" ? "warn" : ""}`} style={{ width: `${Math.min(100, g.machine.utilization * 100)}%` }} />
-                {downs.map(d => { const s = Math.max(0, idx(d.start)); const e = Math.min(range.days - 1, idx(d.end)); return <div key={d.id} className="gt-down2" title={`Downtime ${d.start} to ${d.end}${d.reason ? ": " + d.reason : ""}`} style={{ left: s * dayWidth, width: (e - s + 1) * dayWidth - 1 }} />; })}
+  return (
+    <div className="ptcc-root">
+      {!compact && (
+        <>
+          <div className="ptcc-glass ptcc-topbar">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: "50%",
+                  background: "#06B6D4",
+                  boxShadow: "0 0 12px #06B6D4",
+                }}
+              />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+                  Production Telemetry Command Center
+                </div>
+                <div className="ptcc-mono" style={{ fontSize: 10, color: "#94A3B8" }}>
+                  {dshort(range.start)} – {dshort(range.end)} · LIVE LOOM TELEMETRY
+                </div>
               </div>
             </div>
-            {!isCollapsed && g.jobs.map(j => {
-              const s = idx(j.actualStart && j.actualStart < j.start ? j.actualStart : j.start);
-              return <OrderRow key={j.poNumber} job={j} gauge={g.machine.gauge} start={s} end={idx(j.end)} dayWidth={dayWidth} rowH={rowH} days={range.days}
-                selected={p.selected === j.poNumber} compact={compact} onSelect={p.onSelect} />;
+
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <div className="ptcc-seg">
+                <button
+                  type="button"
+                  className={`ptcc-btn ${telemetryMode === "detailed" ? "active" : ""}`}
+                  onClick={() => setTelemetryMode("detailed")}
+                >
+                  Detailed Gantt
+                </button>
+                <button
+                  type="button"
+                  className={`ptcc-btn ${telemetryMode === "swimlane" ? "active" : ""}`}
+                  onClick={() => setTelemetryMode("swimlane")}
+                >
+                  Kinetic Swimlane + Load
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={`ptcc-ctrl ${holo ? "holo-on" : ""}`}
+                onClick={() => setHolo((h) => !h)}
+              >
+                3D Holo-Deck
+              </button>
+
+              <button
+                type="button"
+                className={`ptcc-ctrl ${playing ? "play-on" : ""}`}
+                onClick={() => setPlaying((pl) => !pl)}
+              >
+                {playing ? "Pause Shift" : "Play Shift"}
+              </button>
+
+              <div className="ptcc-seg">
+                {([1, 5, 15] as const).map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    className={`ptcc-btn ptcc-mono ${speed === sp ? "active" : ""}`}
+                    onClick={() => setSpeed(sp)}
+                  >
+                    {sp}x
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="ptcc-ctrl"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+              >
+                Undo ({undoStack.length})
+              </button>
+            </div>
+          </div>
+
+          <div className="ptcc-kpis">
+            <div className="ptcc-glass ptcc-kpi">
+              <span className="ptcc-kpi-label">Active Looms</span>
+              <span className="ptcc-kpi-val ptcc-mono">{kpis.activeLooms}</span>
+            </div>
+            <div className="ptcc-glass ptcc-kpi">
+              <span className="ptcc-kpi-label">Avg Utilization %</span>
+              <span className="ptcc-kpi-val ptcc-mono" style={{ color: "#10B981" }}>{kpis.avgUtil}%</span>
+            </div>
+            <div className="ptcc-glass ptcc-kpi">
+              <span className="ptcc-kpi-label">Total Meterage Confirmed</span>
+              <span className="ptcc-kpi-val ptcc-mono" style={{ color: "#67E8F9" }}>
+                {kpis.totalConfirmed.toLocaleString()} m
+              </span>
+            </div>
+            <div className="ptcc-glass ptcc-kpi">
+              <span className="ptcc-kpi-label">Urgent / Conflict Alerts</span>
+              <span className="ptcc-kpi-val ptcc-mono" style={{ color: kpis.urgentCount > 0 ? "#F43F5E" : "#10B981" }}>
+                {kpis.urgentCount}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className={`ptcc-stage ${holo ? "holo" : ""}`}>
+        <div className="ptcc-scroll" ref={scrollRef}>
+          <div className="ptcc-canvas" style={{ minWidth: sidebarW + range.days * dw }}>
+            {!compact && telemetryMode === "swimlane" && (
+              <div className="ptcc-hist">
+                <div className="ptcc-corner" style={{ width: sidebarW, minWidth: sidebarW }}>
+                  <span>Daily Load Histogram</span>
+                </div>
+                <div className="ptcc-hist-bars">
+                  {dailyLoads.map((cnt, i) => {
+                    const maxL = Math.max(1, groups.length);
+                    const pct = Math.round((cnt / maxL) * 100);
+                    const h = Math.min(100, Math.round((cnt / (maxL + 1)) * 100));
+                    const bg = cnt > maxL ? "#F43F5E" : cnt === maxL ? "#F59E0B" : "#06B6D4";
+                    return (
+                      <div key={i} className="ptcc-hist-col" style={{ width: dw, minWidth: dw }}>
+                        <span className="ptcc-mono" style={{ fontSize: 9, color: "#64748B" }}>{pct}%</span>
+                        <div className="ptcc-hist-bar" style={{ height: `${Math.max(4, h)}%`, background: bg }} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Timeline Header */}
+            <div className="ptcc-header">
+              <div className="ptcc-corner" style={{ width: sidebarW, minWidth: sidebarW }}>
+                <span>Loom / Knit Order</span>
+                <span className="ptcc-mono" style={{ color: "#06B6D4" }}>{range.days}D</span>
+              </div>
+              <div style={{ display: "flex" }}>
+                {Array.from({ length: range.days }, (_, i) => {
+                  const iso = addDaysIso(range.start, i);
+                  const working = isWorkingDay(iso, p.doc.params.weekendCode, holidaySet);
+                  const isToday = i === Math.floor(todayIdx);
+                  return (
+                    <div
+                      key={iso}
+                      className={`ptcc-day ${!working ? "off" : ""} ${isToday ? "today" : ""}`}
+                      style={{ width: dw, minWidth: dw }}
+                    >
+                      {showDayLabel(i) ? <span className="ptcc-mono">{iso.slice(8, 10)}</span> : "·"}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Live Laser NOW Cursor */}
+            <div className="ptcc-laser" style={{ left: sidebarW + todayIdx * dw }}>
+              <div className="ptcc-beacon ptcc-mono">T {currentBeaconDay.slice(8, 10)}</div>
+            </div>
+
+            {/* Machine Groups */}
+            {groups.map((g) => {
+              const isCollapsed = (p.collapsed ?? []).includes(String(g.machine.machineNo));
+              const mDowntime = p.doc.downtime.filter((d) => d.machineNo === g.machine.machineNo);
+              const flagColor = g.machine.flag === "OVERLOAD" ? "#F43F5E" : g.machine.flag === "NEAR LIMIT" ? "#F59E0B" : "#10B981";
+
+              return (
+                <div key={g.machine.machineNo} className="ptcc-mgrp">
+                  <div className="ptcc-mhead" onClick={() => p.onToggleMachine?.(g.machine.machineNo)}>
+                    <div className="ptcc-mleft" style={{ width: sidebarW, minWidth: sidebarW }}>
+                      <span style={{ fontWeight: 700, fontSize: 12 }}>
+                        <span className="ptcc-mono" style={{ color: "#06B6D4", marginRight: 6 }}>
+                          {isCollapsed ? "▶" : "▼"}
+                        </span>
+                        Machine {g.machine.machineNo}
+                      </span>
+                      <span
+                        className="ptcc-mono"
+                        style={{
+                          fontSize: 10,
+                          color: "#67E8F9",
+                          background: "rgba(6,182,212,0.12)",
+                          border: "1px solid rgba(6,182,212,0.28)",
+                          padding: "1px 6px",
+                          borderRadius: 4,
+                        }}
+                      >
+                        {g.machine.gauge} · {g.machine.workingHours ?? 16}h
+                      </span>
+                    </div>
+                    <div className="ptcc-mono" style={{ flex: 1, display: "flex", alignItems: "center", gap: 12, padding: "0 12px", fontSize: 11, color: "#94A3B8" }}>
+                      <span>{g.jobs.length} Orders</span>
+                      <span>Util: {Math.round(g.machine.utilization * 100)}%</span>
+                      <span style={{ color: flagColor }}>{g.machine.flag}</span>
+                    </div>
+                  </div>
+
+                  {!isCollapsed &&
+                    (telemetryMode === "swimlane" ? (
+                      <div className="ptcc-row" style={{ height: rowH + 6 }}>
+                        <div className="ptcc-rleft" style={{ width: sidebarW, minWidth: sidebarW }}>
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#67E8F9" }}>Single-Track Swimlane</span>
+                          <span className="ptcc-mono" style={{ fontSize: 10, color: "#64748B" }}>{g.jobs.length} active</span>
+                        </div>
+                        <div className="ptcc-track">
+                          {mDowntime.map((d) => {
+                            const ds = Math.max(0, idx(d.start));
+                            const de = Math.min(range.days - 1, idx(d.end));
+                            if (de < ds) return null;
+                            return (
+                              <div
+                                key={d.id}
+                                className="ptcc-downtime"
+                                style={{ left: ds * dw, width: (de - ds + 1) * dw }}
+                                title={d.reason || "Machine Downtime"}
+                              />
+                            );
+                          })}
+                          {g.jobs.map((job) => {
+                            const s = Math.max(0, idx(job.actualStart || job.start));
+                            const e = Math.min(range.days - 1, Math.max(s, idx(job.actualEnd || job.end)));
+                            const left = s * dw + 2;
+                            const width = Math.max(dw - 4, (e - s + 1) * dw - 4);
+                            const simPct = calcSimPct(job, s, e, simOffset);
+                            const isUrgent = job.overrunsMonth || job.conflict;
+                            const isDone = job.kind === "done" || simPct >= 100;
+                            const fillBg = isUrgent
+                              ? "linear-gradient(90deg, rgba(244,63,94,0.25), rgba(244,63,94,0.52))"
+                              : isDone
+                                ? "linear-gradient(90deg, rgba(16,185,129,0.25), rgba(16,185,129,0.52))"
+                                : "linear-gradient(90deg, rgba(6,182,212,0.22), rgba(6,182,212,0.48))";
+                            const waveColor = isUrgent ? "#F43F5E" : isDone ? "#10B981" : "#06B6D4";
+                            return (
+                              <div
+                                key={job.poNumber}
+                                className={`ptcc-bar ${isUrgent ? "urgent" : ""} ${isDone ? "done" : ""} ${p.selected === job.poNumber ? "sel" : ""}`}
+                                style={{ left, width, height: Math.max(28, rowH - 12) }}
+                                onClick={() => p.onSelect?.(job.poNumber)}
+                              >
+                                <div className="ptcc-fill" style={{ width: `${simPct}%` }}>
+                                  <div style={{ position: "absolute", inset: 0, background: fillBg }} />
+                                  <svg className="ptcc-wave" viewBox="0 0 20 40" preserveAspectRatio="none">
+                                    <path d="M10,0 Q18,10 10,20 T10,40 L0,40 L0,0 Z" fill={waveColor} fillOpacity="0.48" />
+                                  </svg>
+                                </div>
+                                <div className="ptcc-bar-content">
+                                  <span className="ptcc-mono" style={{ fontSize: 10, fontWeight: 700 }}>{job.poNumber}</span>
+                                  <span className="ptcc-mono" style={{ fontSize: 10 }}>{simPct}%</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="ptcc-rows-wrap">
+                        {g.jobs.length > 1 && (
+                          <svg
+                            className="ptcc-dep-svg"
+                            style={{ left: sidebarW, width: range.days * dw, height: g.jobs.length * rowH }}
+                          >
+                            {g.jobs.slice(0, -1).map((prevJob, i) => {
+                              const nextJob = g.jobs[i + 1];
+                              const ps = Math.max(0, idx(prevJob.actualStart || prevJob.start));
+                              const pe = Math.min(range.days - 1, Math.max(ps, idx(prevJob.actualEnd || prevJob.end)));
+                              const ns = Math.max(0, idx(nextJob.actualStart || nextJob.start));
+                              const x1 = (pe + 1) * dw - 4;
+                              const y1 = i * rowH + rowH / 2;
+                              const x2 = ns * dw + 4;
+                              const y2 = (i + 1) * rowH + rowH / 2;
+                              const cx1 = x1 + Math.max(18, Math.abs(x2 - x1) * 0.4);
+                              const cx2 = x2 - Math.max(18, Math.abs(x2 - x1) * 0.4);
+                              const pathD = `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`;
+                              const pktColor = nextJob.overrunsMonth || nextJob.conflict ? "#F43F5E" : "#06B6D4";
+                              return (
+                                <g key={`${prevJob.poNumber}-${nextJob.poNumber}`}>
+                                  <path d={pathD} className="ptcc-dep-curve" stroke={pktColor} />
+                                  <circle r="5" fill={pktColor} fillOpacity="0.25">
+                                    <animateMotion dur="2.4s" repeatCount="indefinite" path={pathD} />
+                                  </circle>
+                                  <circle r="2.6" fill="#F8FAFC">
+                                    <animateMotion dur="2.4s" repeatCount="indefinite" path={pathD} />
+                                  </circle>
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        )}
+                        {g.jobs.map((job) => (
+                          <OrderRow
+                            key={job.poNumber}
+                            job={job}
+                            gauge={g.machine.gauge}
+                            start={idx(job.actualStart || job.start)}
+                            end={idx(job.actualEnd || job.end)}
+                            dayWidth={dw}
+                            rowH={rowH}
+                            days={range.days}
+                            selected={p.selected === job.poNumber}
+                            compact={compact}
+                            sidebarW={sidebarW}
+                            simOffsetDays={simOffset}
+                            onSelect={p.onSelect}
+                            onDragStart={onDragStart}
+                          />
+                        ))}
+                      </div>
+                    ))}
+                </div>
+              );
             })}
-            {!isCollapsed && g.jobs.length === 0 && <div className="gt-orow" style={{ height: 26 }}><div className="gt-cell" style={{ width: leftW - COL_MACHINE, left: COL_MACHINE, color: "#98a39e" }}>idle - no orders</div></div>}
-          </div>;
-        })}
-        {groups.length === 0 && <div className="pl-empty" style={{ position: "relative", zIndex: 2 }}>No machines or orders match the filters.</div>}
+          </div>
+        </div>
       </div>
+
+      {toast && (
+        <div
+          className="ptcc-mono"
+          style={{
+            position: "fixed",
+            bottom: 18,
+            right: 18,
+            background: "rgba(17,24,39,0.96)",
+            border: "1px solid #06B6D4",
+            color: "#67E8F9",
+            padding: "8px 14px",
+            borderRadius: 8,
+            fontSize: 12,
+            zIndex: 60,
+          }}
+        >
+          {toast}
+        </div>
+      )}
     </div>
-  </div>;
+  );
 }
 
 export function GanttLegend() {
-  return <div className="gt-legend">
-    <span><i style={{ background: "#7DA8A4" }} />Not started (0%)</span><span><i style={{ background: "#F59E0B" }} />In progress (1-99%)</span>
-    <span><i style={{ background: "#10B981" }} />Completed (100%)</span><span><i style={{ background: "#DC2626" }} />Delayed (past planned end, quantity remaining)</span>
-    <span><i style={{ background: "rgba(255,255,255,.9)", border: "1px solid #aaa" }} />lighter part = completed share</span>
-    <span><i style={{ background: "repeating-linear-gradient(45deg,#fde68a,#fde68a 4px,#fbbf24 4px,#fbbf24 8px)" }} />Machine downtime</span>
-    <span><i style={{ background: "#E5E2DA" }} />Day off / holiday</span><span><i style={{ background: "#ef4444" }} />Today</span><span><i style={{ background: "#fff", border: "2px dashed #7f1d1d" }} />Conflict</span>
-  </div>;
+  return (
+    <div className="ptcc-legend ptcc-mono">
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <span style={{ width: 10, height: 10, borderRadius: 3, background: "#06B6D4" }} /> Scheduled
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <span style={{ width: 10, height: 10, borderRadius: 3, background: "#10B981" }} /> Done
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <span style={{ width: 10, height: 10, borderRadius: 3, background: "#F43F5E" }} /> Urgent / Overrun
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <span style={{ width: 10, height: 10, borderRadius: 3, background: "#F59E0B" }} /> Conflict / Manual (M)
+      </span>
+    </div>
+  );
 }
