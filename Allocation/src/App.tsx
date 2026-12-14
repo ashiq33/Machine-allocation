@@ -12,9 +12,9 @@ import type { Report, ReportInput, Role } from "./types";
 import { emptyReport } from "./types";
 import { achievement, dateLabel, number, percent } from "./lib/format";
 import { getReports, saveReport } from "./lib/store";
-import { downloadTemplate, parseWorkbook } from "./lib/excel";
+import { downloadTemplate, exportReportExcel, parseWorkbook } from "./lib/excel";
 import { makeWhatsAppReport } from "./lib/reportText";
-import { downloadReportPdf } from "./lib/pdf";
+import { buildSapVsApmRows, downloadReportPdf } from "./lib/pdf";
 import { isSupabaseConfigured, supabase, supabaseConfigError } from "./lib/supabase";
 import { PlanProvider } from "./planning/PlanContext";
 import DashboardPage from "./planning/pages/DashboardPage";
@@ -63,8 +63,6 @@ function useReports(enabled: boolean, locationKey: string, pathname: string, sea
     }
   },[enabled]);
 
-  // Fetch ONCE when allowed (and when refresh() is called explicitly). It used to refetch on every route change, which flashed "Loading"
-  // and replaced the data each time you moved between sidebar sections.
   useEffect(()=>{
     void refresh();
   },[refresh]);
@@ -175,16 +173,47 @@ function Field({label,value,onChange,unit,type="number"}:{label:string;value:str
 }
 
 function ReportDetail({reports,role,onRefresh,onSaved}:{reports:Report[];role:Role;onRefresh:()=>void;onSaved:(r:Report)=>void}) {
-  const {id}=useParams();const r=reports.find(x=>x.id===id);const navigate=useNavigate();
+  const {id}=useParams();const r=reports.find(x=>x.id===id);void onRefresh;void onSaved;
   const [copied,setCopied]=useState(false);
   if(!r)return <div className="empty-state">Report not found. <Link to="/history" className="text-link">Return to history</Link></div>;
   const text=makeWhatsAppReport(r);
+  const sapVsApm=buildSapVsApmRows(r);
   const copy=async()=>{await navigator.clipboard.writeText(text);setCopied(true);setTimeout(()=>setCopied(false),1800);};
   const share=()=>window.open(`https://wa.me/?text=${encodeURIComponent(text)}`,"_blank","noopener,noreferrer");
   return <>
-    <PageTitle title="Report details" subtitle={`Reporting date ${dateLabel(r.reportingDate)} · Production date ${dateLabel(r.productionDate)}`} action={<button className="btn btn-secondary" onClick={()=>downloadReportPdf(r)}><Download size={16}/> Download PDF</button>}/>
+    <PageTitle
+      title="Report details"
+      subtitle={`Reporting date ${dateLabel(r.reportingDate)} · Production date ${dateLabel(r.productionDate)}`}
+      action={
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          <button className="btn btn-secondary" onClick={()=>void exportReportExcel(r)}><FileSpreadsheet size={16}/> Download Excel</button>
+          <button className="btn btn-secondary" onClick={()=>downloadReportPdf(r)}><Download size={16}/> Download PDF</button>
+        </div>
+      }
+    />
     <div className="detail-actions"><span className={`pill ${r.status==="submitted"?"pill-green":"pill-yellow"}`}>{r.status}</span>{role==="admin"&&<Link className="btn btn-secondary" to={`/reports/${r.id}/edit`}>Edit report</Link>}<button className="btn btn-secondary" onClick={copy}><ClipboardList size={16}/>{copied?"Copied":"Copy WhatsApp text"}</button><button className="btn btn-whatsapp" onClick={share}><MessageCircle size={16}/> Share on WhatsApp</button></div>
     <div className="stats-grid compact"><StatCard label="Daily production" value={number(r.dailyProductionMtr)} unit="MTR" icon={<Activity/>}/><StatCard label="Daily achievement" value={percent(achievement(r.dailyProductionMtr,r.dailyTargetMtr))} icon={<TrendingUp/>} tone="green"/><StatCard label="Monthly production" value={number(r.monthlyProductionMtr)} unit="MTR" icon={<BarChart3/>}/><StatCard label="Yarn stock difference" value={number(r.apmYarnKg-r.sapYarnKg,2)} unit="KG" icon={<Package/>}/></div>
+    <section className="panel">
+      <div className="panel-head"><div><h3>SAP vs APM Side-by-Side Reconciliation</h3><p>Direct variance between Physical / APM records and SAP</p></div></div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Comparison Metric</th><th>Unit</th><th>APM / Physical</th><th>SAP</th><th>Difference (APM − SAP)</th><th>Var %</th><th>Status</th></tr></thead>
+          <tbody>
+            {sapVsApm.map((row,i)=>(
+              <tr key={`${row.label}-${row.unit}-${i}`}>
+                <td><b>{row.label}</b></td>
+                <td>{row.unit}</td>
+                <td>{number(row.apm,row.decimals)}</td>
+                <td>{number(row.sap,row.decimals)}</td>
+                <td><b className={Math.abs(row.diff)<0.01?"text-green":row.diff>0?"text-green":"text-orange"}>{row.diff>0?"+":""}{number(row.diff,row.decimals)}</b></td>
+                <td>{row.sap?`${row.diff>=0?"+":""}${row.pct.toFixed(1)}%`:"—"}</td>
+                <td><span className={`pill ${row.status==="Matched"?"pill-green":"pill-yellow"}`}>{row.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
     <div className="detail-grid"><section className="panel"><h3>Production summary</h3><DataRows rows={[["Monthly order",`${number(r.monthlyOrderMtr)} MTR`],["Monthly production",`${number(r.monthlyProductionMtr)} MTR`],["Monthly weight",`${number(r.monthlyProductionKg,2)} KG`],["Monthly rolls",number(r.monthlyProductionRolls)],["SAP confirmation",`${number(r.sapConfirmationMtr)} MTR`],["Daily target",`${number(r.dailyTargetMtr)} MTR`],["Columbia production",`${number(r.columbiaMtr)} MTR`],["Columbia target",`${number(r.columbiaTargetMtr)} MTR`]]}/></section><section className="panel"><h3>Manpower and machines</h3><DataRows rows={[["Total manpower",`${r.totalPresent}/${r.totalRequired}`],["Shifting",`${r.shiftingPresent}/${r.shiftingRequired}`],["General",`${r.generalPresent}/${r.generalRequired}`],["Leave",number(r.leaveCount)],["Warping machines",number(r.warpingMachines)],["Knitting machines",number(r.knittingMachines)],["APM yarn stock",`${number(r.apmYarnKg,2)} KG`],["SAP yarn stock",`${number(r.sapYarnKg,2)} KG`]]}/></section></div>
     <section className="panel"><h3>Stock details</h3><div className="table-wrap"><table><thead><tr><th>Category</th><th>MTR</th><th>KG</th><th>Rolls</th></tr></thead><tbody>{r.stocks.map(s=><tr key={s.category}><td>{s.category}</td><td>{number(s.mtr)}</td><td>{number(s.kg,2)}</td><td>{number(s.rolls)}</td></tr>)}</tbody></table></div></section>
     {r.remarks&&<section className="panel"><h3>Remarks</h3><p>{r.remarks}</p></section>}
@@ -228,10 +257,12 @@ function Login({onDemoLogin}:{onDemoLogin:()=>void}) {
     setError("");
     if(!supabase){onDemoLogin();return;}
     setBusy(true);
-    const {error:loginError}=await supabase.auth.signInWithPassword({email,password});
-    setBusy(false);
-    if(loginError)setError(loginError.message);
-    // On success, App's onAuthStateChange handler loads the real profile role.
+    try {
+      const {error:loginError}=await supabase.auth.signInWithPassword({email,password});
+      if(loginError)setError(loginError.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return <div className="login-screen"><div className="login-stage"><form className="login-card" onSubmit={submit}>
@@ -347,18 +378,15 @@ export default function App() {
         return;
       }
       if(session) {
-        // Supabase re-sends SIGNED_IN / TOKEN_REFRESHED / INITIAL_SESSION whenever the tab regains focus or the token renews.
-        // For the SAME user nothing has changed - showing the loading screen here destroyed the whole app state (the "data disappears" bug).
         if(session.user.id===currentUserRef.current && event!=="USER_UPDATED") return;
         currentUserRef.current=session.user.id;
         setAuthLoading(true);
         setAuthenticated(true);
         setUserEmail(session.user.email??null);setUserId(session.user.id);
-        // Defer profile lookup outside the auth callback to avoid blocking Supabase's auth lock.
         Promise.resolve()
           .then(()=>loadProfileRole(session.user.id,session.user.email))
           .catch((e:unknown)=>setAuthError(e instanceof Error?e.message:"Unable to load your account role."))
-          .finally(()=>setAuthLoading(false));
+          .finally(()=>{if(alive)setAuthLoading(false);});
       }
     });
     return ()=>{alive=false;subscription.unsubscribe();};
@@ -368,7 +396,7 @@ export default function App() {
     try {
       if(supabase) await supabase.auth.signOut({scope:"local"});
     } catch {
-      // Best-effort logout: local UI state is cleared even if the network call fails.
+      // Best-effort logout
     } finally {
       try{sessionStorage.removeItem("wk-draft-v2");}catch{/* ignore */}
       setAuthenticated(false);
@@ -386,9 +414,9 @@ export default function App() {
 
   return <PlanProvider role={role} userId={userId} userEmail={userEmail} enabled={authenticated&&!authLoading}>
   <Shell role={role} setRole={r=>{if(!isSupabaseConfigured)setRole(r);}} onSignOut={handleSignOut} userEmail={userEmail}>
+    {authError&&<div className="notice notice-warning">{authError}</div>}
     {error&&role!=="user"&&<div className="notice notice-warning">{error}</div>}
     <Routes>
-      {/* Production planning module (new) */}
       <Route path="/" element={<DashboardPage/>}/>
       <Route path="/planning" element={<PlanningPage/>}/>
       <Route path="/planning/gantt" element={<GanttPage/>}/>
@@ -401,7 +429,6 @@ export default function App() {
       <Route path="/plan-reports" element={<RoleGuard role={role} allowed={["admin","boss"]}><PlanReportsPage/></RoleGuard>}/>
       <Route path="/data" element={<RoleGuard role={role} allowed={["admin","user"]}><DataPage/></RoleGuard>}/>
       <Route path="/settings" element={<RoleGuard role={role} allowed={["admin"]}><PlanSettings legacy={<SettingsPage/>}/></RoleGuard>}/>
-      {/* Daily reporting module (existing, unchanged) */}
       <Route path="/daily" element={<RoleGuard role={role} allowed={["admin","boss"]}><Dashboard reports={reports} loading={loading} role={role}/></RoleGuard>}/>
       <Route path="/import" element={<RoleGuard role={role} allowed={["admin"]}><ExcelImport role={role} onImported={onSaved=>setReports(old=>[onSaved,...old.filter(x=>x.reportingDate!==onSaved.reportingDate)])}/></RoleGuard>}/>
       <Route path="/reports/new" element={<RoleGuard role={role} allowed={["admin"]}><ReportEditor role={role} onSaved={r=>{setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)]);navigate(`/reports/${r.id}`);}}/></RoleGuard>}/>
