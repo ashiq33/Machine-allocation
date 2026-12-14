@@ -1,22 +1,22 @@
-/* Greenish Dark Project Command Room Theme
+/* Greenish Dark Project Command Room Theme — High-Contrast Edition
    Place in Allocation/src/command-room.css and import it in Allocation/src/main.tsx (as the last CSS import) */
 
 :root {
   --cr-bg: #050D0A;
   --cr-bg-elevated: #081510;
-  --cr-panel: rgba(11, 27, 21, 0.88);
+  --cr-panel: rgba(11, 27, 21, 0.94);
   --cr-panel-solid: #0B1B15;
-  --cr-panel-hover: #10261E;
-  --cr-border: rgba(52, 211, 153, 0.16);
-  --cr-border-strong: rgba(52, 211, 153, 0.34);
-  --cr-text: #ECFDF5;
-  --cr-text-muted: #93B8A7;
-  --cr-text-dim: #5F8575;
+  --cr-panel-hover: #122B22;
+  --cr-border: rgba(52, 211, 153, 0.22);
+  --cr-border-strong: rgba(52, 211, 153, 0.42);
+  --cr-text: #F4FFF9;
+  --cr-text-muted: #BCE3D4;
+  --cr-text-dim: #8FBFA9;
   --cr-emerald: #10B981;
   --cr-mint: #34D399;
-  --cr-teal: #14B8A6;
-  --cr-amber: #F59E0B;
-  --cr-crimson: #F43F5E;
+  --cr-teal: #2DD4BF;
+  --cr-amber: #FCD34D;
+  --cr-crimson: #FDA4AF;
   color-scheme: dark;
   color: var(--cr-text);
   background: var(--cr-bg);
@@ -44,15 +44,20 @@ body {
 
 .app-shell .sidebar,
 .app-shell .topbar {
-  background: rgba(8, 21, 16, 0.88) !important;
+  background: rgba(8, 21, 16, 0.92) !important;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-color: var(--cr-border) !important;
   color: var(--cr-text) !important;
 }
 
+.app-shell .sidebar *,
+.app-shell .topbar * {
+  color: inherit;
+}
+
 .app-shell .sidebar nav {
-  background: rgba(5, 13, 10, 0.82) !important;
+  background: rgba(5, 13, 10, 0.88) !important;
   border: 1px solid var(--cr-border) !important;
 }
 
@@ -62,26 +67,30 @@ body {
 
 .app-shell .nav-item:hover {
   color: var(--cr-text) !important;
-  background: rgba(16, 185, 129, 0.1) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
 }
 
 .app-shell .nav-item.active {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(20, 184, 166, 0.18)) !important;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(20, 184, 166, 0.22)) !important;
   color: #6EE7B7 !important;
-  border: 1px solid rgba(52, 211, 153, 0.4) !important;
-  box-shadow: 0 0 14px rgba(16, 185, 129, 0.2) !important;
+  border: 1px solid rgba(52, 211, 153, 0.5) !important;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.22) !important;
 }
 
 .brand-icon {
-  background: linear-gradient(135deg, #065F46, #10B981) !important;
-  color: #ECFDF5 !important;
+  background: linear-gradient(135deg, #059669, #34D399) !important;
+  color: #022C22 !important;
+  font-weight: 800 !important;
   box-shadow: 0 0 16px rgba(16, 185, 129, 0.35) !important;
 }
 
 .page-title,
 .section-heading,
+.panel h1,
 .panel h2,
 .panel h3,
+.panel h4,
+.bento-card h2,
 .bento-card h3,
 .editorial-dashboard h1,
 .editorial-dashboard h2,
@@ -92,28 +101,15 @@ body {
 .overview-kicker,
 .bento-top span,
 .field label,
-.muted {
+.muted,
+.panel-head span,
+.panel-head p,
+.bento-sub,
+.stat-label {
   color: var(--cr-text-muted) !important;
 }
 
-.hero-output {
-  background:
-    linear-gradient(135deg, rgba(6, 78, 59, 0.72), rgba(11, 27, 21, 0.94)) !important;
-  border: 1px solid var(--cr-border-strong) !important;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(52, 211, 153, 0.15) !important;
-  color: var(--cr-text) !important;
-}
-
-.hero-value,
-.hero-target,
-.hero-status {
-  color: var(--cr-text) !important;
-}
-
-.hero-meta {
-  color: #A7F3D0 !important;
-}
-
+/* Force readable light text inside all dark cards (prevents dark #0F3D3E/#243532 text leaks) */
 .bento-card,
 .panel,
 .stat-card,
@@ -123,13 +119,48 @@ body {
 .settings-panel,
 .restricted-panel,
 .role-card,
-.login-card {
+.login-card,
+.pl-card,
+.pl-kpi,
+.pl-machine-card,
+.pl-modal {
   background: var(--cr-panel) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--cr-border) !important;
   color: var(--cr-text) !important;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42) !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48) !important;
+}
+
+.bento-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.panel :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.stat-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.hero-output :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.pl-card :is(div, span, p, strong, b, small, h1, h2, h3, h4),
+.pl-kpi :is(div, span, p, strong, b, small),
+.pl-machine-card :is(div, span, p, strong, b, small),
+.role-card :is(div, span, p, strong, b, small),
+.login-card :is(div, span, p, strong, b, small, h1, h2, h3) {
+  color: var(--cr-text);
+}
+
+.hero-output {
+  background: linear-gradient(135deg, rgba(6, 78, 59, 0.82), rgba(11, 27, 21, 0.96)) !important;
+  border: 1px solid var(--cr-border-strong) !important;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(52, 211, 153, 0.2) !important;
+  color: var(--cr-text) !important;
+}
+
+.hero-value,
+.hero-target,
+.hero-status,
+.bento-value,
+.stat-value {
+  color: #FFFFFF !important;
+}
+
+.hero-meta {
+  color: #A7F3D0 !important;
 }
 
 .bento-card:hover,
@@ -139,27 +170,37 @@ body {
 
 .segment-progress > span,
 .progress-track {
-  background: rgba(5, 13, 10, 0.85) !important;
+  background: rgba(5, 13, 10, 0.9) !important;
   border-color: var(--cr-border) !important;
 }
 
 .progress-fill,
 .bar.actual {
-  background: linear-gradient(90deg, #059669, #34D399) !important;
-  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+  background: linear-gradient(90deg, #10B981, #34D399) !important;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
 }
 
 .bar.target {
-  background: rgba(148, 184, 167, 0.25) !important;
+  background: rgba(188, 227, 212, 0.28) !important;
 }
 
 .stock-row,
 .data-rows > div {
-  border-color: rgba(52, 211, 153, 0.1) !important;
+  border-color: rgba(52, 211, 153, 0.14) !important;
+  color: var(--cr-text) !important;
+}
+
+.text-link,
+a {
+  color: #6EE7B7;
+}
+
+a:hover {
+  color: #A7F3D0;
 }
 
 .dropzone {
-  background: rgba(5, 13, 10, 0.72) !important;
+  background: rgba(5, 13, 10, 0.82) !important;
   border: 1.5px dashed var(--cr-border-strong) !important;
   color: var(--cr-text-muted) !important;
 }
@@ -188,7 +229,7 @@ body {
 
 .pl-brand-ico {
   background: linear-gradient(135deg, #059669, #34D399) !important;
-  color: #03120C !important;
+  color: #022C22 !important;
   box-shadow: 0 0 16px rgba(16, 185, 129, 0.4) !important;
 }
 
@@ -201,15 +242,15 @@ body {
 }
 
 .pl-link:hover {
-  background: rgba(16, 185, 129, 0.1) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
   color: var(--cr-text) !important;
 }
 
 .pl-link.active {
-  background: rgba(16, 185, 129, 0.18) !important;
+  background: rgba(16, 185, 129, 0.22) !important;
   color: #6EE7B7 !important;
   border-left: 3px solid var(--cr-mint) !important;
-  box-shadow: inset 0 0 18px rgba(16, 185, 129, 0.12) !important;
+  box-shadow: inset 0 0 18px rgba(16, 185, 129, 0.14) !important;
 }
 
 .pl-main,
@@ -220,7 +261,7 @@ body {
 }
 
 .pl-top {
-  background: rgba(8, 21, 16, 0.86) !important;
+  background: rgba(8, 21, 16, 0.92) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--cr-border) !important;
@@ -236,20 +277,9 @@ body {
 }
 
 .pl-sub-t,
-.pl-title p {
+.pl-title p,
+.pl-sub {
   color: var(--cr-text-muted) !important;
-}
-
-.pl-card,
-.pl-kpi,
-.pl-machine-card,
-.pl-modal {
-  background: var(--cr-panel) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--cr-border) !important;
-  color: var(--cr-text) !important;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45) !important;
 }
 
 .pl-kpi .pl-kpi-l,
@@ -258,28 +288,40 @@ body {
 }
 
 .pl-kpi .pl-kpi-v {
-  color: var(--cr-text) !important;
+  color: #FFFFFF !important;
   font-variant-numeric: tabular-nums;
 }
 
 .pl-kpi.good {
-  border-color: rgba(16, 185, 129, 0.45) !important;
-  box-shadow: 0 0 20px rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(52, 211, 153, 0.55) !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.16) !important;
+}
+
+.pl-kpi.good .pl-kpi-v {
+  color: #6EE7B7 !important;
 }
 
 .pl-kpi.warn {
-  border-color: rgba(245, 158, 11, 0.45) !important;
+  border-color: rgba(251, 191, 36, 0.55) !important;
+}
+
+.pl-kpi.warn .pl-kpi-v {
+  color: #FCD34D !important;
 }
 
 .pl-kpi.bad {
-  border-color: rgba(244, 63, 94, 0.45) !important;
+  border-color: rgba(251, 113, 133, 0.55) !important;
+}
+
+.pl-kpi.bad .pl-kpi-v {
+  color: #FDA4AF !important;
 }
 
 /* Buttons, Inputs, Selects */
 .pl-btn,
 .btn,
 button.secondary {
-  background: rgba(13, 33, 25, 0.92) !important;
+  background: rgba(14, 36, 27, 0.95) !important;
   border: 1px solid var(--cr-border-strong) !important;
   color: var(--cr-text) !important;
 }
@@ -287,23 +329,23 @@ button.secondary {
 .pl-btn:hover,
 .btn:hover {
   border-color: var(--cr-mint) !important;
-  background: rgba(16, 185, 129, 0.16) !important;
+  background: rgba(16, 185, 129, 0.22) !important;
 }
 
 .pl-btn.primary,
 .btn.primary,
 button[type="submit"] {
-  background: linear-gradient(135deg, #059669, #10B981) !important;
-  border-color: #34D399 !important;
-  color: #03150E !important;
+  background: linear-gradient(135deg, #10B981, #34D399) !important;
+  border-color: #6EE7B7 !important;
+  color: #022C22 !important;
   font-weight: 700 !important;
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.28) !important;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.3) !important;
 }
 
 .pl-btn.danger {
-  background: rgba(244, 63, 94, 0.16) !important;
-  border-color: rgba(244, 63, 94, 0.5) !important;
-  color: #FDA4AF !important;
+  background: rgba(244, 63, 94, 0.2) !important;
+  border-color: rgba(251, 113, 133, 0.55) !important;
+  color: #FFE4E6 !important;
 }
 
 .pl-input,
@@ -316,9 +358,19 @@ button[type="submit"] {
 input:not([type="checkbox"]):not([type="radio"]),
 select,
 textarea {
-  background: rgba(5, 14, 10, 0.9) !important;
-  border: 1px solid var(--cr-border) !important;
+  background: rgba(5, 14, 10, 0.94) !important;
+  border: 1px solid var(--cr-border-strong) !important;
   color: var(--cr-text) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--cr-text-dim) !important;
+}
+
+option {
+  background: #081510;
+  color: #F4FFF9;
 }
 
 .pl-input:focus,
@@ -328,13 +380,13 @@ select:focus,
 textarea:focus {
   outline: none !important;
   border-color: var(--cr-mint) !important;
-  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.2) !important;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.24) !important;
 }
 
 /* Tables */
 .pl-tablewrap,
 .table-wrap {
-  background: rgba(7, 18, 14, 0.85) !important;
+  background: rgba(7, 18, 14, 0.92) !important;
   border: 1px solid var(--cr-border) !important;
   border-radius: 10px;
 }
@@ -346,20 +398,20 @@ table.pl-table,
 
 table.pl-table th,
 .table-wrap th {
-  background: #0A1D16 !important;
+  background: #0C231A !important;
   color: #A7F3D0 !important;
   border-bottom: 1px solid var(--cr-border-strong) !important;
 }
 
 table.pl-table td,
 .table-wrap td {
-  border-bottom: 1px solid rgba(52, 211, 153, 0.09) !important;
+  border-bottom: 1px solid rgba(52, 211, 153, 0.12) !important;
   color: var(--cr-text) !important;
 }
 
 table.pl-table tr:hover td,
 .table-wrap tr:hover td {
-  background: rgba(16, 185, 129, 0.08) !important;
+  background: rgba(16, 185, 129, 0.1) !important;
 }
 
 /* Tabs, Pills & Notices */
@@ -377,46 +429,78 @@ table.pl-table tr:hover td,
 }
 
 .pl-pill.green {
-  background: rgba(16, 185, 129, 0.16) !important;
-  color: #6EE7B7 !important;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.2) !important;
+  color: #A7F3D0 !important;
+  border: 1px solid rgba(52, 211, 153, 0.45);
 }
 
 .pl-pill.amber {
-  background: rgba(245, 158, 11, 0.16) !important;
-  color: #FCD34D !important;
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.22) !important;
+  color: #FDE68A !important;
+  border: 1px solid rgba(251, 191, 36, 0.45);
 }
 
 .pl-pill.red {
-  background: rgba(244, 63, 94, 0.16) !important;
-  color: #FDA4AF !important;
-  border: 1px solid rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.22) !important;
+  color: #FFE4E6 !important;
+  border: 1px solid rgba(251, 113, 133, 0.5);
 }
 
 .pl-pill.blue {
-  background: rgba(20, 184, 166, 0.16) !important;
-  color: #5EEAD4 !important;
-  border: 1px solid rgba(20, 184, 166, 0.35);
+  background: rgba(20, 184, 166, 0.2) !important;
+  color: #99F6E4 !important;
+  border: 1px solid rgba(45, 212, 191, 0.45);
 }
 
 .pl-pill.grey {
-  background: rgba(148, 184, 167, 0.12) !important;
+  background: rgba(148, 184, 167, 0.16) !important;
   color: var(--cr-text-muted) !important;
 }
 
 .pl-notice {
-  background: rgba(11, 27, 21, 0.9) !important;
+  background: rgba(11, 27, 21, 0.94) !important;
   border: 1px solid var(--cr-border-strong) !important;
   color: var(--cr-text) !important;
 }
 
 .pl-drop {
-  background: rgba(5, 14, 10, 0.78) !important;
+  background: rgba(5, 14, 10, 0.82) !important;
   border: 1.5px dashed var(--cr-border-strong) !important;
   color: var(--cr-text-muted) !important;
 }
 
 .pl-empty {
   color: var(--cr-text-dim) !important;
+}
+
+/* ==========================================================================
+   3. Recharts Global Contrast Overrides
+   ========================================================================== */
+.recharts-cartesian-axis-tick-value {
+  fill: #BCE3D4 !important;
+  font-weight: 500;
+}
+
+.recharts-legend-item-text {
+  color: #F4FFF9 !important;
+}
+
+.recharts-pie-label-text {
+  fill: #F4FFF9 !important;
+  font-weight: 600;
+}
+
+.recharts-default-tooltip {
+  background-color: #07140F !important;
+  border: 1px solid rgba(52, 211, 153, 0.45) !important;
+  border-radius: 8px !important;
+  color: #F4FFF9 !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6) !important;
+}
+
+.recharts-tooltip-label,
+.recharts-tooltip-item,
+.recharts-tooltip-item-name,
+.recharts-tooltip-item-value {
+  color: #F4FFF9 !important;
 }
