@@ -35,38 +35,203 @@ const THIN_BORDER: Partial<ExcelJS.Borders> = {
   right: { style: "thin", color: { argb: XL.warmBeige } },
 };
 
+/* Dedicated print stylesheet isolated from command-room.css dark theme */
 const ORDER_PRINT_CSS = `
-.om-print-only { display: none; }
+.om-print-sheet { display: none; }
 @media print {
   @page { size: landscape; margin: 10mm; }
-  html, body { background: #ffffff !important; color: #111111 !important; }
-  .pl-side, .pl-top, .pl-foot, .pl-tabs, .pl-toolbar, .pl-changebar,
-  .pl-title button, .pl-title a, .om-no-print, .om-actions-col,
-  .app-shell .sidebar, .app-shell .topbar { display: none !important; }
-  .pl-shell, .pl-main, .pl-content { display: block !important; margin: 0 !important; padding: 0 !important; width: 100% !important; background: #ffffff !important; color: #111111 !important; }
-  .om-print-only { display: block !important; margin-bottom: 10px; color: #111111 !important; }
-  .om-print-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #40372F; padding-bottom: 6px; margin-bottom: 8px; }
-  .om-print-head h2 { margin: 0; font-size: 16px; color: #40372F !important; }
-  .om-print-head p { margin: 2px 0 0; font-size: 10px; color: #555555 !important; }
-  .om-print-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
-  .om-print-kpi { border: 1px solid #d8c3a5; background: #f7f4ee !important; padding: 5px 8px; border-radius: 4px; }
-  .om-print-kpi span { display: block; font-size: 9px; text-transform: uppercase; color: #6e655d !important; }
-  .om-print-kpi strong { display: block; font-size: 13px; color: #40372F !important; }
-  .pl-kpis, .pl-header, .pl-plan-header { display: none !important; }
-  .pl-tablewrap { border: 1px solid #d8c3a5 !important; border-radius: 0 !important; overflow: visible !important; background: #ffffff !important; box-shadow: none !important; }
-  table.pl-table { width: 100% !important; border-collapse: collapse !important; font-size: 9.5px !important; color: #222222 !important; }
-  table.pl-table thead { display: table-header-group; }
-  table.pl-table th { background: #a9957b !important; color: #ffffff !important; border: 1px solid #d8c3a5 !important; padding: 5px 6px !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  table.pl-table td { background: #ffffff !important; color: #222222 !important; border: 1px solid #e5ddd3 !important; padding: 4px 6px !important; max-width: none !important; white-space: normal !important; }
-  table.pl-table td b, table.pl-table td strong { color: #111111 !important; }
-  table.pl-table tr { break-inside: avoid; page-break-inside: avoid; }
-  table.pl-table tr:nth-child(even) td { background: #f7f4ee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .pl-pill, .pl-gauge { background: transparent !important; border: none !important; color: #222222 !important; padding: 0 !important; font-weight: 600 !important; }
-  .om-meter-wrap { display: none !important; }
-  .om-machine-screen { display: none !important; }
-  .om-machine-print { display: inline !important; color: #111111 !important; }
+  html, body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  /* Hide dark UI chrome and screen-only interactive content */
+  .pl-side,
+  .pl-top,
+  .pl-foot,
+  .app-shell .sidebar,
+  .app-shell .topbar,
+  .om-screen-only {
+    display: none !important;
+  }
+  .pl-shell,
+  .pl-main,
+  .pl-content,
+  .app-shell,
+  .main-area,
+  .page-content {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* Crisp isolated print sheet */
+  .om-print-sheet {
+    display: block !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    font-family: "Segoe UI", Arial, Helvetica, sans-serif !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .om-print-sheet * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  html body .om-print-head {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-end !important;
+    border-bottom: 2px solid #2C2620 !important;
+    padding-bottom: 7px !important;
+    margin-bottom: 9px !important;
+  }
+  html body .om-print-title {
+    margin: 0 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    color: #1A1613 !important;
+    letter-spacing: -0.01em !important;
+  }
+  html body .om-print-sub {
+    margin: 2px 0 0 !important;
+    font-size: 9.5px !important;
+    color: #44403C !important;
+  }
+  html body .om-print-kpis {
+    display: grid !important;
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin-bottom: 10px !important;
+  }
+  html body .om-print-kpi {
+    border: 1px solid #C8BEB3 !important;
+    background: #F7F4EE !important;
+    padding: 5px 8px !important;
+    border-radius: 3px !important;
+  }
+  html body .om-print-kpi-l {
+    display: block !important;
+    font-size: 8px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.04em !important;
+    color: #57504A !important;
+  }
+  html body .om-print-kpi-v {
+    display: block !important;
+    margin-top: 1px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #111111 !important;
+  }
+  html body table.om-pt-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 9px !important;
+    line-height: 1.3 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  html body table.om-pt-table thead {
+    display: table-header-group !important;
+  }
+  html body table.om-pt-table tfoot {
+    display: table-row-group !important;
+  }
+  html body table.om-pt-table th {
+    background: #3A322B !important;
+    color: #FFFFFF !important;
+    font-weight: 700 !important;
+    font-size: 8.5px !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.03em !important;
+    text-align: left !important;
+    padding: 5px 5px !important;
+    border: 1px solid #3A322B !important;
+    white-space: nowrap !important;
+  }
+  html body table.om-pt-table th.num,
+  html body table.om-pt-table td.num {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums !important;
+    white-space: nowrap !important;
+  }
+  html body table.om-pt-table th.ctr,
+  html body table.om-pt-table td.ctr {
+    text-align: center !important;
+    white-space: nowrap !important;
+  }
+  html body table.om-pt-table tbody tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  html body table.om-pt-table tbody td {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+    border: 1px solid #D6CCC2 !important;
+    padding: 4px 5px !important;
+    vertical-align: middle !important;
+  }
+  html body table.om-pt-table tbody tr.alt td {
+    background: #F4EFE9 !important;
+    color: #111111 !important;
+  }
+  html body table.om-pt-table tbody td.po-cell {
+    font-weight: 700 !important;
+    color: #000000 !important;
+    white-space: nowrap !important;
+  }
+  html body table.om-pt-table tfoot td {
+    background: #EAE0D5 !important;
+    color: #1A1613 !important;
+    font-weight: 700 !important;
+    border: 1px solid #A9957B !important;
+    padding: 5px 5px !important;
+    font-size: 9.5px !important;
+  }
+  html body .om-pt-status {
+    display: inline-block !important;
+    padding: 1px 5px !important;
+    border-radius: 3px !important;
+    font-size: 8px !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+    border: 1px solid #78716C !important;
+    color: #1C1917 !important;
+    background: #F5F5F4 !important;
+  }
+  html body .om-pt-status.completed {
+    border-color: #166534 !important;
+    color: #14532D !important;
+    background: #DCFCE7 !important;
+  }
+  html body .om-pt-status.progress {
+    border-color: #92400E !important;
+    color: #78350F !important;
+    background: #FEF3C7 !important;
+  }
+  html body .om-pt-status.notstarted {
+    border-color: #57534E !important;
+    color: #1C1917 !important;
+    background: #F5F5F4 !important;
+  }
+  html body .om-pt-status.unalloc {
+    border-color: #991B1B !important;
+    color: #7F1D1D !important;
+    background: #FEE2E2 !important;
+  }
 }
-.om-machine-print { display: none; }
 `;
 
 function buildOrderSheet(
@@ -101,7 +266,6 @@ function buildOrderSheet(
   ];
   columns.forEach((c, idx) => { ws.getColumn(idx + 1).width = c.width; });
 
-  // Title banner
   ws.mergeCells(1, 1, 1, columns.length);
   const titleCell = ws.getCell(1, 1);
   titleCell.value = titleText;
@@ -110,7 +274,6 @@ function buildOrderSheet(
   titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   ws.getRow(1).height = 28;
 
-  // Subtitle banner
   ws.mergeCells(2, 1, 2, columns.length);
   const subCell = ws.getCell(2, 1);
   subCell.value = subtitleText;
@@ -121,7 +284,6 @@ function buildOrderSheet(
 
   ws.getRow(3).height = 8;
 
-  // Header row (Row 4)
   const headerRow = ws.getRow(4);
   headerRow.height = 24;
   columns.forEach((c, i) => {
@@ -133,7 +295,6 @@ function buildOrderSheet(
     cell.border = THIN_BORDER;
   });
 
-  // Data rows
   const firstDataRow = 5;
   list.forEach((r, idx) => {
     const rowNum = firstDataRow + idx;
@@ -241,7 +402,6 @@ async function exportOrdersWorkbook(
   const stamp = new Date().toISOString().slice(0, 10);
   const sub = `Plan Start: ${planStart || "-"}  |  Generated: ${stamp}  |  Filter: ${filterSummary}`;
 
-  // 1. Summary Sheet with Live Formulas referencing 'All Orders'
   const ws = wb.addWorksheet("Summary", {
     views: [{ showGridLines: true }],
     pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 1 },
@@ -313,7 +473,6 @@ async function exportOrdersWorkbook(
     }
   });
 
-  // Total row on Summary (rows 5..7 are mutually exclusive statuses; Unallocated is a state flag shown separately)
   const sTotRow = ws.getRow(9);
   sTotRow.height = 24;
   const allOrderSum = orders.reduce((s, r) => s + Number(r.qty ?? 0), 0);
@@ -343,12 +502,9 @@ async function exportOrdersWorkbook(
   noteCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
   ws.getRow(11).height = 28;
 
-  // 2. Filtered View sheet (only when a filter is active)
   if (hasActiveFilter) {
     buildOrderSheet(wb, "Filtered View", "Filtered Orders View", sub, filteredRows, sourceBy, machineLabelBy);
   }
-
-  // 3. Dedicated status tabs + All Orders
   buildOrderSheet(wb, "All Orders", "All Production Orders", sub, orders, sourceBy, machineLabelBy);
   buildOrderSheet(wb, "Not Started", "Not Started Orders", sub, notStarted, sourceBy, machineLabelBy);
   buildOrderSheet(wb, "In Progress", "In Progress Orders", sub, inProgress, sourceBy, machineLabelBy);
@@ -438,114 +594,180 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
   };
   const previewGauge = form ? gaugeOf(barGaugeFromDescription(form.description)) : "";
 
+  const statusBadgeCls = (r: OrderResult) => {
+    if (r.state === "UNALLOCATED") return "unalloc";
+    if (r.status === "Completed") return "completed";
+    if (r.status === "In progress") return "progress";
+    return "notstarted";
+  };
+
   return <>
     <style>{ORDER_PRINT_CSS}</style>
 
-    <div className="om-print-only">
+    {/* Dedicated crisp high-contrast print layout (hidden on screen, immune to dark theme CSS) */}
+    <div className="om-print-sheet">
       <div className="om-print-head">
         <div>
-          <h2>Warp Knitting — Order Management Report</h2>
-          <p>Filter: {filterSummary} &nbsp;|&nbsp; Showing {rows.length} of {orders.length} orders</p>
+          <h2 className="om-print-title">Warp Knitting — Order Management Report</h2>
+          <p className="om-print-sub">Filter: {filterSummary} &nbsp;|&nbsp; Showing {rows.length} of {orders.length} orders &nbsp;|&nbsp; Plan Start: {doc.params.planStart || "-"}</p>
         </div>
-        <p>Printed: {new Date().toLocaleString()}</p>
+        <p className="om-print-sub">Printed: {new Date().toLocaleString()}</p>
       </div>
-      <div className="om-print-kpis">
-        <div className="om-print-kpi"><span>Orders (View)</span><strong>{n0(rows.length)}</strong></div>
-        <div className="om-print-kpi"><span>Completed</span><strong>{n0(t.done)}</strong></div>
-        <div className="om-print-kpi"><span>In progress</span><strong>{n0(t.prog)}</strong></div>
-        <div className="om-print-kpi"><span>Not started</span><strong>{n0(t.none)}</strong></div>
-        <div className="om-print-kpi"><span>Unallocated</span><strong>{n0(t.un)}</strong></div>
-        <div className="om-print-kpi"><span>Remaining (View)</span><strong>{n0(rowTotals.remaining)} m</strong></div>
-      </div>
-    </div>
 
-    <Title title="Order Management" subtitle="Every order of the open monthly plan with its KO (legacy order), machine and produced quantity. Update machine numbers in bulk or load the PO to KO mapping from Excel on the tabs below."
-      action={<div className="om-no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button className="pl-btn" onClick={handleDownloadExcel} disabled={exporting || orders.length === 0} title="Download multi-sheet Excel (Summary, All Orders, Not Started, In Progress, Completed, Unallocated)">
-          <Download size={15} />{exporting ? "Exporting..." : "Download Excel"}
-        </button>
-        <button className="pl-btn" onClick={handlePrint} disabled={orders.length === 0} title="Print current order view">
-          <Printer size={15} />Print
-        </button>
-        {canEditOrders && <button className="pl-btn primary" onClick={() => setForm({ mode: "add", po: "", newPo: "", material: "", description: "", qty: "" })}><Plus size={15} />Add order</button>}
-      </div>} />
-    <PlanHeader />
-    <div className="pl-kpis">
-      <Kpi label="Orders" value={n0(orders.length)} /><Kpi label="Completed" value={n0(t.done)} tone="good" /><Kpi label="In progress" value={n0(t.prog)} />
-      <Kpi label="Not started" value={n0(t.none)} /><Kpi label="Unallocated" value={n0(t.un)} tone={t.un ? "bad" : "good"} />
-    </div>
-    <div className="om-no-print"><ChangeBar /></div>
-    <div className="pl-tabs">
-      <button className={`pl-tab ${tab === "orders" ? "active" : ""}`} onClick={() => setTab("orders")}>Orders</button>
-      <button className={`pl-tab ${tab === "alloc" ? "active" : ""}`} onClick={() => setTab("alloc")}>Machine allocation upload (Excel)</button>
-      <button className={`pl-tab ${tab === "poko" ? "active" : ""}`} onClick={() => setTab("poko")}>PO to KO mapping (Excel)</button>
-    </div>
-    {tab === "alloc" && <div className="pl-card"><AllocUploadPanel doc={doc} comp={comp} /></div>}
-    {tab === "poko" && <div className="pl-card"><PoKoPanel doc={doc} /></div>}
-    {tab === "orders" && <>
-    <div className="pl-toolbar">
-      <div style={{ position: "relative" }}><Search size={14} style={{ position: "absolute", left: 9, top: 11, color: "#78857f" }} /><input className="pl-input" style={{ paddingLeft: 28, width: 250 }} placeholder="Search PO, KO, material or description" value={q} onChange={e => setQ(e.target.value)} /></div>
-      <select className="pl-select" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option><option>Not started</option><option>In progress</option><option>Completed</option><option>UNALLOCATED</option></select>
-      <select className="pl-select" value={gauge} onChange={e => setGauge(e.target.value)}><option value="all">All gauges</option>{Array.from(new Set(orders.map(o => o.gauge).filter(Boolean))).sort().map(g => <option key={g}>{g}</option>)}</select>
-      <select className="pl-select" value={source} onChange={e => setSource(e.target.value)}><option value="all">Excel + manual</option><option value="upload">From Excel</option><option value="manual">Typed manually</option></select>
-      <span className="grow" />
-      <span style={{ fontSize: 12.5, color: "#6b7a75" }}>{rows.length} of {orders.length}</span>
-    </div>
-    <div className="pl-tablewrap">
-      <table className="pl-table">
-        <thead><tr><th>PO</th><th>KO (Legacy)</th><th>Material</th><th>Description</th><th>Gauge</th><th className="num">Order qty</th><th className="num">Produced</th><th className="num">Remaining</th><th>Progress</th><th>Status</th><th>Machine</th><th>Source</th><th className="om-actions-col">Actions</th></tr></thead>
-        <tbody>{rows.map(r => {
-          const p = r.qty ? Math.min(1, r.confirmedQty / r.qty) : 0;
-          const mLabel = r.machineNo !== null ? (machineLabelBy.get(r.machineNo) ?? String(r.machineNo)) : "Unallocated";
-          return <tr key={r.poNumber} className={r.state === "COMPLETED" ? "done" : r.lockedMachine !== null ? "manual" : ""}>
-            <td><b>{r.poNumber}</b></td><td>{r.ko !== "" ? r.ko : <span style={{ color: "#a3aeaa" }}>-</span>}</td><td>{r.materialCode}</td>
-            <td style={{ maxWidth: 300, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={r.description}>{r.description}</td>
-            <td><GaugePill gauge={r.gauge} /></td><td className="num">{n0(r.qty)}</td><td className="num">{n0(r.confirmedQty)}</td><td className="num">{n0(r.remainingQty)}</td>
-            <td style={{ minWidth: 120 }}><div style={{ display: "flex", gap: 6, alignItems: "center" }}><div className="om-meter-wrap" style={{ flex: 1 }}><Meter value={p} /></div>{pct(p, 0)}</div></td>
-            <td><StatusPill status={r.status} />{r.flags && <div style={{ fontSize: 11, color: "#b91c1c" }}>{r.flags}</div>}</td>
-            <td><span className="om-machine-screen"><MachineSelect doc={doc} order={r} disabled={!canChangeMachines} onPick={m => changeMachine(r.poNumber, m, false)} /></span><span className="om-machine-print">{mLabel}</span></td>
-            <td><span className={`pl-pill ${sourceBy.get(r.poNumber) === "manual" ? "violet" : "grey"}`}>{sourceBy.get(r.poNumber) === "manual" ? "manual" : "excel"}</span></td>
-            <td className="om-actions-col" style={{ whiteSpace: "nowrap" }}>
-              <button className="pl-btn small" disabled={!canChangeMachines} title="Confirm / update production" onClick={() => setConf({ po: r.poNumber, qty: "", date: new Date().toISOString().slice(0, 10), machine: r.machineNo !== null ? String(r.machineNo) : "", note: "" })}>Production</button>{" "}
-              {canEditOrders && <><button className="pl-btn small" title="Edit order" onClick={() => setForm({ mode: "edit", po: r.poNumber, newPo: r.poNumber, material: r.materialCode, description: r.description, qty: String(r.qty ?? "") })}><Edit3 size={13} /></button>{" "}
-                <button className="pl-btn small danger" title="Delete order" onClick={() => { if (window.confirm(`Delete PO ${r.poNumber} from this plan? Its manual production confirmations are deleted too.`)) deleteOrder(r.poNumber); }}><Trash2 size={13} /></button></>}
-            </td>
-          </tr>;
-        })}
-        {rows.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", padding: 28, color: "#78857f" }}>No orders match the filters.</td></tr>}</tbody>
+      <div className="om-print-kpis">
+        <div className="om-print-kpi"><span className="om-print-kpi-l">Orders (View)</span><strong className="om-print-kpi-v">{n0(rows.length)}</strong></div>
+        <div className="om-print-kpi"><span className="om-print-kpi-l">Completed</span><strong className="om-print-kpi-v">{n0(t.done)}</strong></div>
+        <div className="om-print-kpi"><span className="om-print-kpi-l">In progress</span><strong className="om-print-kpi-v">{n0(t.prog)}</strong></div>
+        <div className="om-print-kpi"><span className="om-print-kpi-l">Not started</span><strong className="om-print-kpi-v">{n0(t.none)}</strong></div>
+        <div className="om-print-kpi"><span className="om-print-kpi-l">Unallocated</span><strong className="om-print-kpi-v">{n0(t.un)}</strong></div>
+        <div className="om-print-kpi"><span className="om-print-kpi-l">Remaining (View)</span><strong className="om-print-kpi-v">{n0(rowTotals.remaining)} m</strong></div>
+      </div>
+
+      <table className="om-pt-table">
+        <thead>
+          <tr>
+            <th>PO</th>
+            <th>KO</th>
+            <th>Material</th>
+            <th>Description</th>
+            <th className="ctr">Gauge</th>
+            <th className="num">Order Qty</th>
+            <th className="num">Produced</th>
+            <th className="num">Remaining</th>
+            <th className="num">Progress</th>
+            <th className="ctr">Status</th>
+            <th>Machine</th>
+            <th className="ctr">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const p = r.qty ? Math.min(1, r.confirmedQty / r.qty) : 0;
+            const mLabel = r.machineNo !== null ? (machineLabelBy.get(r.machineNo) ?? String(r.machineNo)) : "Unallocated";
+            const srcLabel = sourceBy.get(r.poNumber) === "manual" ? "Manual" : "Excel";
+            return (
+              <tr key={r.poNumber} className={i % 2 === 1 ? "alt" : ""}>
+                <td className="po-cell">{r.poNumber}</td>
+                <td>{r.ko || "-"}</td>
+                <td>{r.materialCode}</td>
+                <td>{r.description}</td>
+                <td className="ctr">{r.gauge || "-"}</td>
+                <td className="num">{n0(r.qty)}</td>
+                <td className="num">{n0(r.confirmedQty)}</td>
+                <td className="num">{n0(r.remainingQty)}</td>
+                <td className="num">{pct(p, 0)}</td>
+                <td className="ctr"><span className={`om-pt-status ${statusBadgeCls(r)}`}>{r.state === "UNALLOCATED" ? "Unallocated" : r.status}</span></td>
+                <td>{mLabel}</td>
+                <td className="ctr">{srcLabel}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        {rows.length > 0 && (
+          <tfoot>
+            <tr>
+              <td colSpan={4}>TOTAL ({rows.length} Orders)</td>
+              <td />
+              <td className="num">{n0(rowTotals.qty)}</td>
+              <td className="num">{n0(rowTotals.confirmed)}</td>
+              <td className="num">{n0(rowTotals.remaining)}</td>
+              <td className="num">{pct(rowTotals.qty ? rowTotals.confirmed / rowTotals.qty : 0, 0)}</td>
+              <td colSpan={3} />
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
-    {busy && <p className="om-no-print" style={{ fontSize: 12.5, color: "#6b7a75" }}>Working with the database...</p>}
-    </>}
 
-    {form && <Modal title={form.mode === "add" ? "Add order" : `Edit PO ${form.po}`} onClose={() => setForm(null)}>
-      <div className="pl-grid pl-g2" style={{ gap: 12 }}>
-        <div><label className="pl-label-f">PO number</label><input className="pl-input" style={{ width: "100%" }} value={form.newPo} onChange={e => setForm({ ...form, newPo: e.target.value })} /></div>
-        <div><label className="pl-label-f">Material code</label><input className="pl-input" style={{ width: "100%" }} value={form.material} onChange={e => setForm({ ...form, material: e.target.value })} /></div>
+    {/* Screen UI (hidden when printing) */}
+    <div className="om-screen-only">
+      <Title title="Order Management" subtitle="Every order of the open monthly plan with its KO (legacy order), machine and produced quantity. Update machine numbers in bulk or load the PO to KO mapping from Excel on the tabs below."
+        action={<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="pl-btn" onClick={handleDownloadExcel} disabled={exporting || orders.length === 0} title="Download multi-sheet Excel (Summary, All Orders, Not Started, In Progress, Completed, Unallocated)">
+            <Download size={15} />{exporting ? "Exporting..." : "Download Excel"}
+          </button>
+          <button className="pl-btn" onClick={handlePrint} disabled={orders.length === 0} title="Print current order view">
+            <Printer size={15} />Print
+          </button>
+          {canEditOrders && <button className="pl-btn primary" onClick={() => setForm({ mode: "add", po: "", newPo: "", material: "", description: "", qty: "" })}><Plus size={15} />Add order</button>}
+        </div>} />
+      <PlanHeader />
+      <div className="pl-kpis">
+        <Kpi label="Orders" value={n0(orders.length)} /><Kpi label="Completed" value={n0(t.done)} tone="good" /><Kpi label="In progress" value={n0(t.prog)} />
+        <Kpi label="Not started" value={n0(t.none)} /><Kpi label="Unallocated" value={n0(t.un)} tone={t.un ? "bad" : "good"} />
       </div>
-      <label className="pl-label-f" style={{ marginTop: 12 }}>Description <small>(must contain the bar &amp; gauge, e.g. "10001 0 0 2BAR 28G ...")</small></label>
-      <input className="pl-input" style={{ width: "100%" }} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-      <div style={{ fontSize: 12, margin: "6px 0 12px", color: previewGauge ? "#065f46" : "#b45309" }}>{previewGauge ? `Gauge found: ${previewGauge}` : "No gauge found yet - the order would be UNALLOCATED."}</div>
-      <label className="pl-label-f">Order quantity (m)</label><input className="pl-input" type="number" min={0} value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} />
-      <div className="pl-toolbar" style={{ marginTop: 16 }}><button className="pl-btn primary" onClick={submitForm}>{form.mode === "add" ? "Add order" : "Apply changes"}</button><button className="pl-btn" onClick={() => setForm(null)}>Cancel</button></div>
-      <p style={{ fontSize: 12, color: "#78857f" }}>Changes are saved to the database when you press "Save changes".</p>
-    </Modal>}
+      <ChangeBar />
+      <div className="pl-tabs">
+        <button className={`pl-tab ${tab === "orders" ? "active" : ""}`} onClick={() => setTab("orders")}>Orders</button>
+        <button className={`pl-tab ${tab === "alloc" ? "active" : ""}`} onClick={() => setTab("alloc")}>Machine allocation upload (Excel)</button>
+        <button className={`pl-tab ${tab === "poko" ? "active" : ""}`} onClick={() => setTab("poko")}>PO to KO mapping (Excel)</button>
+      </div>
+      {tab === "alloc" && <div className="pl-card"><AllocUploadPanel doc={doc} comp={comp} /></div>}
+      {tab === "poko" && <div className="pl-card"><PoKoPanel doc={doc} /></div>}
+      {tab === "orders" && <>
+      <div className="pl-toolbar">
+        <div style={{ position: "relative" }}><Search size={14} style={{ position: "absolute", left: 9, top: 11, color: "#78857f" }} /><input className="pl-input" style={{ paddingLeft: 28, width: 250 }} placeholder="Search PO, KO, material or description" value={q} onChange={e => setQ(e.target.value)} /></div>
+        <select className="pl-select" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option><option>Not started</option><option>In progress</option><option>Completed</option><option>UNALLOCATED</option></select>
+        <select className="pl-select" value={gauge} onChange={e => setGauge(e.target.value)}><option value="all">All gauges</option>{Array.from(new Set(orders.map(o => o.gauge).filter(Boolean))).sort().map(g => <option key={g}>{g}</option>)}</select>
+        <select className="pl-select" value={source} onChange={e => setSource(e.target.value)}><option value="all">Excel + manual</option><option value="upload">From Excel</option><option value="manual">Typed manually</option></select>
+        <span className="grow" />
+        <span style={{ fontSize: 12.5, color: "#6b7a75" }}>{rows.length} of {orders.length}</span>
+      </div>
+      <div className="pl-tablewrap">
+        <table className="pl-table">
+          <thead><tr><th>PO</th><th>KO (Legacy)</th><th>Material</th><th>Description</th><th>Gauge</th><th className="num">Order qty</th><th className="num">Produced</th><th className="num">Remaining</th><th>Progress</th><th>Status</th><th>Machine</th><th>Source</th><th>Actions</th></tr></thead>
+          <tbody>{rows.map(r => {
+            const p = r.qty ? Math.min(1, r.confirmedQty / r.qty) : 0;
+            return <tr key={r.poNumber} className={r.state === "COMPLETED" ? "done" : r.lockedMachine !== null ? "manual" : ""}>
+              <td><b>{r.poNumber}</b></td><td>{r.ko !== "" ? r.ko : <span style={{ color: "#a3aeaa" }}>-</span>}</td><td>{r.materialCode}</td>
+              <td style={{ maxWidth: 300, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={r.description}>{r.description}</td>
+              <td><GaugePill gauge={r.gauge} /></td><td className="num">{n0(r.qty)}</td><td className="num">{n0(r.confirmedQty)}</td><td className="num">{n0(r.remainingQty)}</td>
+              <td style={{ minWidth: 120 }}><div style={{ display: "flex", gap: 6, alignItems: "center" }}><div style={{ flex: 1 }}><Meter value={p} /></div>{pct(p, 0)}</div></td>
+              <td><StatusPill status={r.status} />{r.flags && <div style={{ fontSize: 11, color: "#b91c1c" }}>{r.flags}</div>}</td>
+              <td><MachineSelect doc={doc} order={r} disabled={!canChangeMachines} onPick={m => changeMachine(r.poNumber, m, false)} /></td>
+              <td><span className={`pl-pill ${sourceBy.get(r.poNumber) === "manual" ? "violet" : "grey"}`}>{sourceBy.get(r.poNumber) === "manual" ? "manual" : "excel"}</span></td>
+              <td style={{ whiteSpace: "nowrap" }}>
+                <button className="pl-btn small" disabled={!canChangeMachines} title="Confirm / update production" onClick={() => setConf({ po: r.poNumber, qty: "", date: new Date().toISOString().slice(0, 10), machine: r.machineNo !== null ? String(r.machineNo) : "", note: "" })}>Production</button>{" "}
+                {canEditOrders && <><button className="pl-btn small" title="Edit order" onClick={() => setForm({ mode: "edit", po: r.poNumber, newPo: r.poNumber, material: r.materialCode, description: r.description, qty: String(r.qty ?? "") })}><Edit3 size={13} /></button>{" "}
+                  <button className="pl-btn small danger" title="Delete order" onClick={() => { if (window.confirm(`Delete PO ${r.poNumber} from this plan? Its manual production confirmations are deleted too.`)) deleteOrder(r.poNumber); }}><Trash2 size={13} /></button></>}
+              </td>
+            </tr>;
+          })}
+          {rows.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", padding: 28, color: "#78857f" }}>No orders match the filters.</td></tr>}</tbody>
+        </table>
+      </div>
+      {busy && <p style={{ fontSize: 12.5, color: "#6b7a75" }}>Working with the database...</p>}
+      </>}
 
-    {conf && confOrder && <Modal title={`Production - PO ${conf.po}`} onClose={() => setConf(null)}>
-      <div className="pl-kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 10 }}>
-        <Kpi label="Order qty" value={`${n0(confOrder.qty)} m`} /><Kpi label="Produced" value={`${n0(confOrder.confirmedQty)} m`} tone="good" /><Kpi label="Remaining" value={`${n0(confOrder.remainingQty)} m`} />
-      </div>
-      <p style={{ fontSize: 12.5, color: "#5d6d68" }}>From the uploaded production sheet: <b>{n0(uploadedBy.get(conf.po) ?? 0)} m</b>. Manual confirmations below are added to it. Status is recalculated at once ({pct(confOrder.qty ? Math.min(1, confOrder.confirmedQty / confOrder.qty) : 0, 0)} complete).</p>
-      <div className="pl-grid pl-g2" style={{ gap: 10 }}>
-        <div><label className="pl-label-f">Produced quantity (m)</label><input className="pl-input" style={{ width: "100%" }} type="number" min={0} value={conf.qty} onChange={e => setConf({ ...conf, qty: e.target.value })} /></div>
-        <div><label className="pl-label-f">Production date</label><input className="pl-input" style={{ width: "100%" }} type="date" value={conf.date} onChange={e => setConf({ ...conf, date: e.target.value })} /></div>
-        <div><label className="pl-label-f">Machine</label><select className="pl-select" style={{ width: "100%" }} value={conf.machine} onChange={e => setConf({ ...conf, machine: e.target.value })}><option value="">-</option>{doc.machines.filter(m => m.gauge === confOrder.gauge).map(m => <option key={m.machineNo} value={m.machineNo}>{m.machineNo}</option>)}</select></div>
-        <div><label className="pl-label-f">Note</label><input className="pl-input" style={{ width: "100%" }} value={conf.note} onChange={e => setConf({ ...conf, note: e.target.value })} /></div>
-      </div>
-      <div className="pl-toolbar" style={{ marginTop: 12 }}><button className="pl-btn primary" disabled={!conf.qty} onClick={submitConf}>Add confirmation</button><button className="pl-btn" onClick={() => setConf(null)}>Close</button></div>
-      <h4 style={{ margin: "14px 0 4px" }}>Manual confirmations</h4>
-      {manualConfs.length === 0 && <div style={{ fontSize: 12.5, color: "#78857f" }}>None yet.</div>}
-      {manualConfs.map(m => <div key={m.id} className="pl-issue" style={{ alignItems: "center" }}><b style={{ width: 90 }}>{n0(m.qty)} m</b><span style={{ flex: 1 }}>{m.prodDate ?? "no date"} {m.machineNo ? `- machine ${m.machineNo}` : ""} {m.note && `- ${m.note}`}</span><button className="pl-btn small danger" onClick={() => removeConfirmation(m.id)}><Trash2 size={13} /></button></div>)}
-    </Modal>}
+      {form && <Modal title={form.mode === "add" ? "Add order" : `Edit PO ${form.po}`} onClose={() => setForm(null)}>
+        <div className="pl-grid pl-g2" style={{ gap: 12 }}>
+          <div><label className="pl-label-f">PO number</label><input className="pl-input" style={{ width: "100%" }} value={form.newPo} onChange={e => setForm({ ...form, newPo: e.target.value })} /></div>
+          <div><label className="pl-label-f">Material code</label><input className="pl-input" style={{ width: "100%" }} value={form.material} onChange={e => setForm({ ...form, material: e.target.value })} /></div>
+        </div>
+        <label className="pl-label-f" style={{ marginTop: 12 }}>Description <small>(must contain the bar &amp; gauge, e.g. "10001 0 0 2BAR 28G ...")</small></label>
+        <input className="pl-input" style={{ width: "100%" }} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+        <div style={{ fontSize: 12, margin: "6px 0 12px", color: previewGauge ? "#065f46" : "#b45309" }}>{previewGauge ? `Gauge found: ${previewGauge}` : "No gauge found yet - the order would be UNALLOCATED."}</div>
+        <label className="pl-label-f">Order quantity (m)</label><input className="pl-input" type="number" min={0} value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} />
+        <div className="pl-toolbar" style={{ marginTop: 16 }}><button className="pl-btn primary" onClick={submitForm}>{form.mode === "add" ? "Add order" : "Apply changes"}</button><button className="pl-btn" onClick={() => setForm(null)}>Cancel</button></div>
+        <p style={{ fontSize: 12, color: "#78857f" }}>Changes are saved to the database when you press "Save changes".</p>
+      </Modal>}
+
+      {conf && confOrder && <Modal title={`Production - PO ${conf.po}`} onClose={() => setConf(null)}>
+        <div className="pl-kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 10 }}>
+          <Kpi label="Order qty" value={`${n0(confOrder.qty)} m`} /><Kpi label="Produced" value={`${n0(confOrder.confirmedQty)} m`} tone="good" /><Kpi label="Remaining" value={`${n0(confOrder.remainingQty)} m`} />
+        </div>
+        <p style={{ fontSize: 12.5, color: "#5d6d68" }}>From the uploaded production sheet: <b>{n0(uploadedBy.get(conf.po) ?? 0)} m</b>. Manual confirmations below are added to it. Status is recalculated at once ({pct(confOrder.qty ? Math.min(1, confOrder.confirmedQty / confOrder.qty) : 0, 0)} complete).</p>
+        <div className="pl-grid pl-g2" style={{ gap: 10 }}>
+          <div><label className="pl-label-f">Produced quantity (m)</label><input className="pl-input" style={{ width: "100%" }} type="number" min={0} value={conf.qty} onChange={e => setConf({ ...conf, qty: e.target.value })} /></div>
+          <div><label className="pl-label-f">Production date</label><input className="pl-input" style={{ width: "100%" }} type="date" value={conf.date} onChange={e => setConf({ ...conf, date: e.target.value })} /></div>
+          <div><label className="pl-label-f">Machine</label><select className="pl-select" style={{ width: "100%" }} value={conf.machine} onChange={e => setConf({ ...conf, machine: e.target.value })}><option value="">-</option>{doc.machines.filter(m => m.gauge === confOrder.gauge).map(m => <option key={m.machineNo} value={m.machineNo}>{m.machineNo}</option>)}</select></div>
+          <div><label className="pl-label-f">Note</label><input className="pl-input" style={{ width: "100%" }} value={conf.note} onChange={e => setConf({ ...conf, note: e.target.value })} /></div>
+        </div>
+        <div className="pl-toolbar" style={{ marginTop: 12 }}><button className="pl-btn primary" disabled={!conf.qty} onClick={submitConf}>Add confirmation</button><button className="pl-btn" onClick={() => setConf(null)}>Close</button></div>
+        <h4 style={{ margin: "14px 0 4px" }}>Manual confirmations</h4>
+        {manualConfs.length === 0 && <div style={{ fontSize: 12.5, color: "#78857f" }}>None yet.</div>}
+        {manualConfs.map(m => <div key={m.id} className="pl-issue" style={{ alignItems: "center" }}><b style={{ width: 90 }}>{n0(m.qty)} m</b><span style={{ flex: 1 }}>{m.prodDate ?? "no date"} {m.machineNo ? `- machine ${m.machineNo}` : ""} {m.note && `- ${m.note}`}</span><button className="pl-btn small danger" onClick={() => removeConfirmation(m.id)}><Trash2 size={13} /></button></div>)}
+      </Modal>}
+    </div>
   </>;
 }
