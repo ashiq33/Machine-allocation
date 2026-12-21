@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Edit3, Plus, Search, Trash2 } from "lucide-react";
+import { Download, Edit3, Plus, Printer, Search, Trash2 } from "lucide-react";
+import ExcelJS from "exceljs";
 import { usePlan } from "../PlanContext";
 import { ChangeBar, GaugePill, Kpi, MachineSelect, Meter, Modal, PlanGate, PlanHeader, StatusPill, Title, n0, pct } from "../ui";
 import { usePersistentState } from "../usePersistent";
@@ -14,6 +15,360 @@ export default function OrdersPage() {
 
 interface RollLite { poNumber: string; mtrs: number; rollId: string }
 
+/* Minimalist "Premium Beige Corporate" palette for Excel exports */
+const XL = {
+  darkBrown: "FF40372F",
+  taupe: "FFA9957B",
+  warmBeige: "FFD8C3A5",
+  lightBeige: "FFEAE0D5",
+  softIvory: "FFF7F4EE",
+  white: "FFFFFFFF",
+  charcoal: "FF333333",
+  muted: "FF6E655D",
+  bronze: "FFB08D57",
+};
+
+const THIN_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: XL.warmBeige } },
+  left: { style: "thin", color: { argb: XL.warmBeige } },
+  bottom: { style: "thin", color: { argb: XL.warmBeige } },
+  right: { style: "thin", color: { argb: XL.warmBeige } },
+};
+
+const ORDER_PRINT_CSS = `
+.om-print-only { display: none; }
+@media print {
+  @page { size: landscape; margin: 10mm; }
+  html, body { background: #ffffff !important; color: #111111 !important; }
+  .pl-side, .pl-top, .pl-foot, .pl-tabs, .pl-toolbar, .pl-changebar,
+  .pl-title button, .pl-title a, .om-no-print, .om-actions-col,
+  .app-shell .sidebar, .app-shell .topbar { display: none !important; }
+  .pl-shell, .pl-main, .pl-content { display: block !important; margin: 0 !important; padding: 0 !important; width: 100% !important; background: #ffffff !important; color: #111111 !important; }
+  .om-print-only { display: block !important; margin-bottom: 10px; color: #111111 !important; }
+  .om-print-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #40372F; padding-bottom: 6px; margin-bottom: 8px; }
+  .om-print-head h2 { margin: 0; font-size: 16px; color: #40372F !important; }
+  .om-print-head p { margin: 2px 0 0; font-size: 10px; color: #555555 !important; }
+  .om-print-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
+  .om-print-kpi { border: 1px solid #d8c3a5; background: #f7f4ee !important; padding: 5px 8px; border-radius: 4px; }
+  .om-print-kpi span { display: block; font-size: 9px; text-transform: uppercase; color: #6e655d !important; }
+  .om-print-kpi strong { display: block; font-size: 13px; color: #40372F !important; }
+  .pl-kpis, .pl-header, .pl-plan-header { display: none !important; }
+  .pl-tablewrap { border: 1px solid #d8c3a5 !important; border-radius: 0 !important; overflow: visible !important; background: #ffffff !important; box-shadow: none !important; }
+  table.pl-table { width: 100% !important; border-collapse: collapse !important; font-size: 9.5px !important; color: #222222 !important; }
+  table.pl-table thead { display: table-header-group; }
+  table.pl-table th { background: #a9957b !important; color: #ffffff !important; border: 1px solid #d8c3a5 !important; padding: 5px 6px !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.pl-table td { background: #ffffff !important; color: #222222 !important; border: 1px solid #e5ddd3 !important; padding: 4px 6px !important; max-width: none !important; white-space: normal !important; }
+  table.pl-table td b, table.pl-table td strong { color: #111111 !important; }
+  table.pl-table tr { break-inside: avoid; page-break-inside: avoid; }
+  table.pl-table tr:nth-child(even) td { background: #f7f4ee !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pl-pill, .pl-gauge { background: transparent !important; border: none !important; color: #222222 !important; padding: 0 !important; font-weight: 600 !important; }
+  .om-meter-wrap { display: none !important; }
+  .om-machine-screen { display: none !important; }
+  .om-machine-print { display: inline !important; color: #111111 !important; }
+}
+.om-machine-print { display: none; }
+`;
+
+function buildOrderSheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  titleText: string,
+  subtitleText: string,
+  list: OrderResult[],
+  sourceBy: Map<string, string>,
+  machineLabelBy: Map<number, string>,
+) {
+  const ws = wb.addWorksheet(sheetName, {
+    views: [{ state: "frozen", ySplit: 4, showGridLines: true }],
+    pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+  });
+
+  const columns: { header: string; width: number }[] = [
+    { header: "PO Number", width: 15 },
+    { header: "KO (Legacy)", width: 13 },
+    { header: "Material", width: 16 },
+    { header: "Description", width: 42 },
+    { header: "Gauge", width: 10 },
+    { header: "Order Qty (m)", width: 15 },
+    { header: "Produced (m)", width: 15 },
+    { header: "Remaining (m)", width: 15 },
+    { header: "Progress %", width: 12 },
+    { header: "Status", width: 14 },
+    { header: "State", width: 14 },
+    { header: "Machine", width: 18 },
+    { header: "Source", width: 10 },
+    { header: "Flags / Notes", width: 22 },
+  ];
+  columns.forEach((c, idx) => { ws.getColumn(idx + 1).width = c.width; });
+
+  // Title banner
+  ws.mergeCells(1, 1, 1, columns.length);
+  const titleCell = ws.getCell(1, 1);
+  titleCell.value = titleText;
+  titleCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: XL.softIvory } };
+  titleCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.darkBrown } };
+  titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  ws.getRow(1).height = 28;
+
+  // Subtitle banner
+  ws.mergeCells(2, 1, 2, columns.length);
+  const subCell = ws.getCell(2, 1);
+  subCell.value = subtitleText;
+  subCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: XL.charcoal } };
+  subCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.lightBeige } };
+  subCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  ws.getRow(2).height = 19;
+
+  ws.getRow(3).height = 8;
+
+  // Header row (Row 4)
+  const headerRow = ws.getRow(4);
+  headerRow.height = 24;
+  columns.forEach((c, i) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.value = c.header;
+    cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: XL.softIvory } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.taupe } };
+    cell.alignment = { vertical: "middle", horizontal: i >= 5 && i <= 8 ? "right" : "left", wrapText: true };
+    cell.border = THIN_BORDER;
+  });
+
+  // Data rows
+  const firstDataRow = 5;
+  list.forEach((r, idx) => {
+    const rowNum = firstDataRow + idx;
+    const row = ws.getRow(rowNum);
+    row.height = 20;
+    const machineText = r.machineNo !== null ? (machineLabelBy.get(r.machineNo) ?? String(r.machineNo)) : "Unallocated";
+    const srcText = sourceBy.get(r.poNumber) === "manual" ? "Manual" : "Excel";
+
+    const vals: (string | number | ExcelJS.CellFormulaValue)[] = [
+      r.poNumber,
+      r.ko || "-",
+      r.materialCode || "",
+      r.description || "",
+      r.gauge || "",
+      Number(r.qty ?? 0),
+      Number(r.confirmedQty ?? 0),
+      { formula: `MAX(0,F${rowNum}-G${rowNum})`, result: Number(r.remainingQty ?? Math.max(0, (r.qty ?? 0) - (r.confirmedQty ?? 0))) },
+      { formula: `IFERROR(MIN(1,G${rowNum}/F${rowNum}),0)`, result: r.qty ? Math.min(1, r.confirmedQty / r.qty) : 0 },
+      r.status,
+      r.state,
+      machineText,
+      srcText,
+      r.flags || "",
+    ];
+
+    const bg = idx % 2 === 0 ? XL.white : XL.softIvory;
+    vals.forEach((v, cIdx) => {
+      const cell = row.getCell(cIdx + 1);
+      cell.value = v;
+      cell.font = { name: "Calibri", size: 10, color: { argb: XL.charcoal }, bold: cIdx === 0 };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: bg } };
+      cell.border = THIN_BORDER;
+      if (cIdx >= 5 && cIdx <= 7) {
+        cell.numFmt = "#,##0";
+        cell.alignment = { vertical: "middle", horizontal: "right" };
+      } else if (cIdx === 8) {
+        cell.numFmt = "0.0%";
+        cell.alignment = { vertical: "middle", horizontal: "right" };
+      } else {
+        cell.alignment = { vertical: "middle", horizontal: cIdx === 4 || cIdx === 12 ? "center" : "left" };
+      }
+    });
+  });
+
+  if (list.length === 0) {
+    ws.mergeCells(5, 1, 5, columns.length);
+    const emptyCell = ws.getCell(5, 1);
+    emptyCell.value = "No orders in this category.";
+    emptyCell.font = { name: "Calibri", size: 10, italic: true, color: { argb: XL.muted } };
+    emptyCell.alignment = { vertical: "middle", horizontal: "center" };
+    emptyCell.border = THIN_BORDER;
+    ws.getRow(5).height = 22;
+  } else {
+    const lastDataRow = firstDataRow + list.length - 1;
+    const totRowNum = lastDataRow + 1;
+    const totRow = ws.getRow(totRowNum);
+    totRow.height = 24;
+    const totalOrderQty = list.reduce((s, r) => s + Number(r.qty ?? 0), 0);
+    const totalConfirmed = list.reduce((s, r) => s + Number(r.confirmedQty ?? 0), 0);
+    const totalRemaining = list.reduce((s, r) => s + Number(r.remainingQty ?? Math.max(0, (r.qty ?? 0) - (r.confirmedQty ?? 0))), 0);
+
+    for (let c = 1; c <= columns.length; c++) {
+      const cell = totRow.getCell(c);
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.darkBrown } };
+      cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: XL.softIvory } };
+      cell.border = THIN_BORDER;
+      cell.alignment = { vertical: "middle", horizontal: c >= 6 && c <= 9 ? "right" : "left" };
+    }
+    totRow.getCell(1).value = "TOTAL";
+    totRow.getCell(4).value = { formula: `COUNTA(A${firstDataRow}:A${lastDataRow})&" Orders"`, result: `${list.length} Orders` };
+    totRow.getCell(6).value = { formula: `SUM(F${firstDataRow}:F${lastDataRow})`, result: totalOrderQty };
+    totRow.getCell(6).numFmt = "#,##0";
+    totRow.getCell(7).value = { formula: `SUM(G${firstDataRow}:G${lastDataRow})`, result: totalConfirmed };
+    totRow.getCell(7).numFmt = "#,##0";
+    totRow.getCell(8).value = { formula: `SUM(H${firstDataRow}:H${lastDataRow})`, result: totalRemaining };
+    totRow.getCell(8).numFmt = "#,##0";
+    totRow.getCell(9).value = { formula: `IFERROR(G${totRowNum}/F${totRowNum},0)`, result: totalOrderQty ? totalConfirmed / totalOrderQty : 0 };
+    totRow.getCell(9).numFmt = "0.0%";
+
+    ws.autoFilter = {
+      from: { row: 4, column: 1 },
+      to: { row: lastDataRow, column: columns.length },
+    };
+  }
+}
+
+async function exportOrdersWorkbook(
+  orders: OrderResult[],
+  filteredRows: OrderResult[],
+  filterSummary: string,
+  hasActiveFilter: boolean,
+  sourceBy: Map<string, string>,
+  machineLabelBy: Map<number, string>,
+  planStart: string,
+) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Warp Knitting Planning & Reporting";
+  wb.created = new Date();
+
+  const notStarted = orders.filter(r => r.status === "Not started");
+  const inProgress = orders.filter(r => r.status === "In progress");
+  const completed = orders.filter(r => r.status === "Completed");
+  const unallocated = orders.filter(r => r.state === "UNALLOCATED");
+
+  const stamp = new Date().toISOString().slice(0, 10);
+  const sub = `Plan Start: ${planStart || "-"}  |  Generated: ${stamp}  |  Filter: ${filterSummary}`;
+
+  // 1. Summary Sheet with Live Formulas referencing 'All Orders'
+  const ws = wb.addWorksheet("Summary", {
+    views: [{ showGridLines: true }],
+    pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 1 },
+  });
+  [26, 14, 18, 18, 18, 14].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+
+  ws.mergeCells(1, 1, 1, 6);
+  const sTitle = ws.getCell(1, 1);
+  sTitle.value = "Warp Knitting — Order Status Summary Report";
+  sTitle.font = { name: "Calibri", size: 15, bold: true, color: { argb: XL.softIvory } };
+  sTitle.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.darkBrown } };
+  sTitle.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  ws.getRow(1).height = 30;
+
+  ws.mergeCells(2, 1, 2, 6);
+  const sSub = ws.getCell(2, 1);
+  sSub.value = sub;
+  sSub.font = { name: "Calibri", size: 10, italic: true, color: { argb: XL.charcoal } };
+  sSub.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.lightBeige } };
+  sSub.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  ws.getRow(2).height = 20;
+
+  ws.getRow(3).height = 10;
+
+  const sHeaders = ["Status Category", "PO Count", "Order Qty (m)", "Produced (m)", "Remaining (m)", "Completion %"];
+  const sHeadRow = ws.getRow(4);
+  sHeadRow.height = 24;
+  sHeaders.forEach((h, i) => {
+    const cell = sHeadRow.getCell(i + 1);
+    cell.value = h;
+    cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: XL.softIvory } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.taupe } };
+    cell.alignment = { vertical: "middle", horizontal: i === 0 ? "left" : "right" };
+    cell.border = THIN_BORDER;
+  });
+
+  const lastAll = Math.max(5, 4 + orders.length);
+  const summaryDefs: { label: string; col: "J" | "K"; match: string; items: OrderResult[] }[] = [
+    { label: "Not started", col: "J", match: "Not started", items: notStarted },
+    { label: "In progress", col: "J", match: "In progress", items: inProgress },
+    { label: "Completed", col: "J", match: "Completed", items: completed },
+    { label: "Unallocated", col: "K", match: "UNALLOCATED", items: unallocated },
+  ];
+
+  summaryDefs.forEach((def, idx) => {
+    const rNum = 5 + idx;
+    const row = ws.getRow(rNum);
+    row.height = 22;
+    const bg = idx % 2 === 0 ? XL.white : XL.softIvory;
+    const ordSum = def.items.reduce((s, r) => s + Number(r.qty ?? 0), 0);
+    const prodSum = def.items.reduce((s, r) => s + Number(r.confirmedQty ?? 0), 0);
+    const remSum = def.items.reduce((s, r) => s + Number(r.remainingQty ?? 0), 0);
+
+    row.getCell(1).value = def.label;
+    row.getCell(2).value = { formula: `COUNTIF('All Orders'!$${def.col}$5:$${def.col}$${lastAll},"${def.match}")`, result: def.items.length };
+    row.getCell(3).value = { formula: `SUMIF('All Orders'!$${def.col}$5:$${def.col}$${lastAll},"${def.match}",'All Orders'!$F$5:$F$${lastAll})`, result: ordSum };
+    row.getCell(4).value = { formula: `SUMIF('All Orders'!$${def.col}$5:$${def.col}$${lastAll},"${def.match}",'All Orders'!$G$5:$G$${lastAll})`, result: prodSum };
+    row.getCell(5).value = { formula: `SUMIF('All Orders'!$${def.col}$5:$${def.col}$${lastAll},"${def.match}",'All Orders'!$H$5:$H$${lastAll})`, result: remSum };
+    row.getCell(6).value = { formula: `IFERROR(D${rNum}/C${rNum},0)`, result: ordSum ? prodSum / ordSum : 0 };
+
+    for (let c = 1; c <= 6; c++) {
+      const cell = row.getCell(c);
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: bg } };
+      cell.border = THIN_BORDER;
+      cell.font = { name: "Calibri", size: 10, bold: c === 1, color: { argb: c === 2 && def.label === "Unallocated" ? XL.bronze : XL.charcoal } };
+      cell.alignment = { vertical: "middle", horizontal: c === 1 ? "left" : "right" };
+      if (c >= 2 && c <= 5) cell.numFmt = "#,##0";
+      if (c === 6) cell.numFmt = "0.0%";
+    }
+  });
+
+  // Total row on Summary (rows 5..7 are mutually exclusive statuses; Unallocated is a state flag shown separately)
+  const sTotRow = ws.getRow(9);
+  sTotRow.height = 24;
+  const allOrderSum = orders.reduce((s, r) => s + Number(r.qty ?? 0), 0);
+  const allProdSum = orders.reduce((s, r) => s + Number(r.confirmedQty ?? 0), 0);
+  const allRemSum = orders.reduce((s, r) => s + Number(r.remainingQty ?? 0), 0);
+
+  sTotRow.getCell(1).value = "TOTAL ALL ORDERS";
+  sTotRow.getCell(2).value = { formula: `COUNTA('All Orders'!$A$5:$A$${lastAll})`, result: orders.length };
+  sTotRow.getCell(3).value = { formula: `SUM('All Orders'!$F$5:$F$${lastAll})`, result: allOrderSum };
+  sTotRow.getCell(4).value = { formula: `SUM('All Orders'!$G$5:$G$${lastAll})`, result: allProdSum };
+  sTotRow.getCell(5).value = { formula: `SUM('All Orders'!$H$5:$H$${lastAll})`, result: allRemSum };
+  sTotRow.getCell(6).value = { formula: `IFERROR(D9/C9,0)`, result: allOrderSum ? allProdSum / allOrderSum : 0 };
+  for (let c = 1; c <= 6; c++) {
+    const cell = sTotRow.getCell(c);
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.darkBrown } };
+    cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: XL.softIvory } };
+    cell.border = THIN_BORDER;
+    cell.alignment = { vertical: "middle", horizontal: c === 1 ? "left" : "right" };
+    if (c >= 2 && c <= 5) cell.numFmt = "#,##0";
+    if (c === 6) cell.numFmt = "0.0%";
+  }
+
+  ws.mergeCells(11, 1, 11, 6);
+  const noteCell = ws.getCell(11, 1);
+  noteCell.value = "Note: All summary totals use live formulas linked to 'All Orders'. 'Unallocated' is tracked as a machine assignment state and may overlap with 'Not started' / 'In progress' orders.";
+  noteCell.font = { name: "Calibri", size: 9, italic: true, color: { argb: XL.muted } };
+  noteCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+  ws.getRow(11).height = 28;
+
+  // 2. Filtered View sheet (only when a filter is active)
+  if (hasActiveFilter) {
+    buildOrderSheet(wb, "Filtered View", "Filtered Orders View", sub, filteredRows, sourceBy, machineLabelBy);
+  }
+
+  // 3. Dedicated status tabs + All Orders
+  buildOrderSheet(wb, "All Orders", "All Production Orders", sub, orders, sourceBy, machineLabelBy);
+  buildOrderSheet(wb, "Not Started", "Not Started Orders", sub, notStarted, sourceBy, machineLabelBy);
+  buildOrderSheet(wb, "In Progress", "In Progress Orders", sub, inProgress, sourceBy, machineLabelBy);
+  buildOrderSheet(wb, "Completed", "Completed Orders", sub, completed, sourceBy, machineLabelBy);
+  buildOrderSheet(wb, "Unallocated", "Unallocated Orders", sub, unallocated, sourceBy, machineLabelBy);
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Warp_Knitting_Orders_${stamp}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed; orders: OrderResult[]; rollsByPo: RollLite[] }) {
   const { canEditOrders, canChangeMachines, addOrder, updateOrder, deleteOrder, addConfirmation, removeConfirmation, changeMachine, busy } = usePlan();
   const [q, setQ] = usePersistentState("wk-ui:orders:q", "");
@@ -23,8 +378,10 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
   const [tab, setTab] = usePersistentState<"orders" | "alloc" | "poko">("wk-ui:orders:tab", "orders");
   const [form, setForm] = useState<{ mode: "add" | "edit"; po: string; newPo: string; material: string; description: string; qty: string } | null>(null);
   const [conf, setConf] = useState<{ po: string; qty: string; date: string; machine: string; note: string } | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const sourceBy = useMemo(() => { const m = new Map<string, string>(); doc.orders.forEach(o => m.set(o.poNumber, o.source)); return m; }, [doc.orders]);
+  const machineLabelBy = useMemo(() => { const m = new Map<number, string>(); doc.machines.forEach(mc => m.set(mc.machineNo, `${mc.machineNo} - ${mc.gauge}`)); return m; }, [doc.machines]);
   const uploadedBy = useMemo(() => { const m = new Map<string, number>(); rollsByPo.forEach(r => { if (!r.rollId.startsWith("MANUAL-")) m.set(r.poNumber, (m.get(r.poNumber) ?? 0) + r.mtrs); }); return m; }, [rollsByPo]);
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -37,6 +394,20 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
     });
   }, [orders, q, status, gauge, source, sourceBy]);
   const t = { done: orders.filter(r => r.status === "Completed").length, prog: orders.filter(r => r.status === "In progress").length, none: orders.filter(r => r.status === "Not started").length, un: orders.filter(r => r.state === "UNALLOCATED").length };
+  const rowTotals = useMemo(() => ({
+    qty: rows.reduce((s, r) => s + Number(r.qty ?? 0), 0),
+    confirmed: rows.reduce((s, r) => s + Number(r.confirmedQty ?? 0), 0),
+    remaining: rows.reduce((s, r) => s + Number(r.remainingQty ?? 0), 0),
+  }), [rows]);
+
+  const hasActiveFilter = Boolean(q.trim() || status !== "all" || gauge !== "all" || source !== "all");
+  const filterSummary = [
+    status === "all" ? "All statuses" : status,
+    gauge === "all" ? "All gauges" : gauge,
+    source === "all" ? "Excel + manual" : source,
+    q.trim() ? `Search: "${q.trim()}"` : "",
+  ].filter(Boolean).join(" · ");
+
   const manualConfs = conf ? doc.manualConfirmations.filter(m => m.poNumber === conf.po) : [];
   const confOrder = conf ? orders.find(r => r.poNumber === conf.po) ?? null : null;
 
@@ -53,17 +424,57 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
     const ok = addConfirmation({ poNumber: conf.po, qty: Number(conf.qty), prodDate: conf.date || null, machineNo: conf.machine ? Number(conf.machine) : null, note: conf.note });
     if (ok) setConf({ ...conf, qty: "", note: "" });
   };
+  const handleDownloadExcel = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportOrdersWorkbook(orders, rows, filterSummary, hasActiveFilter, sourceBy, machineLabelBy, doc.params.planStart || "");
+    } finally {
+      setExporting(false);
+    }
+  };
+  const handlePrint = () => {
+    window.print();
+  };
   const previewGauge = form ? gaugeOf(barGaugeFromDescription(form.description)) : "";
 
   return <>
+    <style>{ORDER_PRINT_CSS}</style>
+
+    <div className="om-print-only">
+      <div className="om-print-head">
+        <div>
+          <h2>Warp Knitting — Order Management Report</h2>
+          <p>Filter: {filterSummary} &nbsp;|&nbsp; Showing {rows.length} of {orders.length} orders</p>
+        </div>
+        <p>Printed: {new Date().toLocaleString()}</p>
+      </div>
+      <div className="om-print-kpis">
+        <div className="om-print-kpi"><span>Orders (View)</span><strong>{n0(rows.length)}</strong></div>
+        <div className="om-print-kpi"><span>Completed</span><strong>{n0(t.done)}</strong></div>
+        <div className="om-print-kpi"><span>In progress</span><strong>{n0(t.prog)}</strong></div>
+        <div className="om-print-kpi"><span>Not started</span><strong>{n0(t.none)}</strong></div>
+        <div className="om-print-kpi"><span>Unallocated</span><strong>{n0(t.un)}</strong></div>
+        <div className="om-print-kpi"><span>Remaining (View)</span><strong>{n0(rowTotals.remaining)} m</strong></div>
+      </div>
+    </div>
+
     <Title title="Order Management" subtitle="Every order of the open monthly plan with its KO (legacy order), machine and produced quantity. Update machine numbers in bulk or load the PO to KO mapping from Excel on the tabs below."
-      action={canEditOrders ? <button className="pl-btn primary" onClick={() => setForm({ mode: "add", po: "", newPo: "", material: "", description: "", qty: "" })}><Plus size={15} />Add order</button> : undefined} />
+      action={<div className="om-no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button className="pl-btn" onClick={handleDownloadExcel} disabled={exporting || orders.length === 0} title="Download multi-sheet Excel (Summary, All Orders, Not Started, In Progress, Completed, Unallocated)">
+          <Download size={15} />{exporting ? "Exporting..." : "Download Excel"}
+        </button>
+        <button className="pl-btn" onClick={handlePrint} disabled={orders.length === 0} title="Print current order view">
+          <Printer size={15} />Print
+        </button>
+        {canEditOrders && <button className="pl-btn primary" onClick={() => setForm({ mode: "add", po: "", newPo: "", material: "", description: "", qty: "" })}><Plus size={15} />Add order</button>}
+      </div>} />
     <PlanHeader />
     <div className="pl-kpis">
       <Kpi label="Orders" value={n0(orders.length)} /><Kpi label="Completed" value={n0(t.done)} tone="good" /><Kpi label="In progress" value={n0(t.prog)} />
       <Kpi label="Not started" value={n0(t.none)} /><Kpi label="Unallocated" value={n0(t.un)} tone={t.un ? "bad" : "good"} />
     </div>
-    <ChangeBar />
+    <div className="om-no-print"><ChangeBar /></div>
     <div className="pl-tabs">
       <button className={`pl-tab ${tab === "orders" ? "active" : ""}`} onClick={() => setTab("orders")}>Orders</button>
       <button className={`pl-tab ${tab === "alloc" ? "active" : ""}`} onClick={() => setTab("alloc")}>Machine allocation upload (Excel)</button>
@@ -77,22 +488,24 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
       <select className="pl-select" value={status} onChange={e => setStatus(e.target.value)}><option value="all">All statuses</option><option>Not started</option><option>In progress</option><option>Completed</option><option>UNALLOCATED</option></select>
       <select className="pl-select" value={gauge} onChange={e => setGauge(e.target.value)}><option value="all">All gauges</option>{Array.from(new Set(orders.map(o => o.gauge).filter(Boolean))).sort().map(g => <option key={g}>{g}</option>)}</select>
       <select className="pl-select" value={source} onChange={e => setSource(e.target.value)}><option value="all">Excel + manual</option><option value="upload">From Excel</option><option value="manual">Typed manually</option></select>
-      <span className="grow" /><span style={{ fontSize: 12.5, color: "#6b7a75" }}>{rows.length} of {orders.length}</span>
+      <span className="grow" />
+      <span style={{ fontSize: 12.5, color: "#6b7a75" }}>{rows.length} of {orders.length}</span>
     </div>
     <div className="pl-tablewrap">
       <table className="pl-table">
-        <thead><tr><th>PO</th><th>KO (Legacy)</th><th>Material</th><th>Description</th><th>Gauge</th><th className="num">Order qty</th><th className="num">Produced</th><th className="num">Remaining</th><th>Progress</th><th>Status</th><th>Machine</th><th>Source</th><th>Actions</th></tr></thead>
+        <thead><tr><th>PO</th><th>KO (Legacy)</th><th>Material</th><th>Description</th><th>Gauge</th><th className="num">Order qty</th><th className="num">Produced</th><th className="num">Remaining</th><th>Progress</th><th>Status</th><th>Machine</th><th>Source</th><th className="om-actions-col">Actions</th></tr></thead>
         <tbody>{rows.map(r => {
           const p = r.qty ? Math.min(1, r.confirmedQty / r.qty) : 0;
+          const mLabel = r.machineNo !== null ? (machineLabelBy.get(r.machineNo) ?? String(r.machineNo)) : "Unallocated";
           return <tr key={r.poNumber} className={r.state === "COMPLETED" ? "done" : r.lockedMachine !== null ? "manual" : ""}>
             <td><b>{r.poNumber}</b></td><td>{r.ko !== "" ? r.ko : <span style={{ color: "#a3aeaa" }}>-</span>}</td><td>{r.materialCode}</td>
             <td style={{ maxWidth: 300, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={r.description}>{r.description}</td>
             <td><GaugePill gauge={r.gauge} /></td><td className="num">{n0(r.qty)}</td><td className="num">{n0(r.confirmedQty)}</td><td className="num">{n0(r.remainingQty)}</td>
-            <td style={{ minWidth: 120 }}><div style={{ display: "flex", gap: 6, alignItems: "center" }}><div style={{ flex: 1 }}><Meter value={p} /></div>{pct(p, 0)}</div></td>
+            <td style={{ minWidth: 120 }}><div style={{ display: "flex", gap: 6, alignItems: "center" }}><div className="om-meter-wrap" style={{ flex: 1 }}><Meter value={p} /></div>{pct(p, 0)}</div></td>
             <td><StatusPill status={r.status} />{r.flags && <div style={{ fontSize: 11, color: "#b91c1c" }}>{r.flags}</div>}</td>
-            <td><MachineSelect doc={doc} order={r} disabled={!canChangeMachines} onPick={m => changeMachine(r.poNumber, m, false)} /></td>
+            <td><span className="om-machine-screen"><MachineSelect doc={doc} order={r} disabled={!canChangeMachines} onPick={m => changeMachine(r.poNumber, m, false)} /></span><span className="om-machine-print">{mLabel}</span></td>
             <td><span className={`pl-pill ${sourceBy.get(r.poNumber) === "manual" ? "violet" : "grey"}`}>{sourceBy.get(r.poNumber) === "manual" ? "manual" : "excel"}</span></td>
-            <td style={{ whiteSpace: "nowrap" }}>
+            <td className="om-actions-col" style={{ whiteSpace: "nowrap" }}>
               <button className="pl-btn small" disabled={!canChangeMachines} title="Confirm / update production" onClick={() => setConf({ po: r.poNumber, qty: "", date: new Date().toISOString().slice(0, 10), machine: r.machineNo !== null ? String(r.machineNo) : "", note: "" })}>Production</button>{" "}
               {canEditOrders && <><button className="pl-btn small" title="Edit order" onClick={() => setForm({ mode: "edit", po: r.poNumber, newPo: r.poNumber, material: r.materialCode, description: r.description, qty: String(r.qty ?? "") })}><Edit3 size={13} /></button>{" "}
                 <button className="pl-btn small danger" title="Delete order" onClick={() => { if (window.confirm(`Delete PO ${r.poNumber} from this plan? Its manual production confirmations are deleted too.`)) deleteOrder(r.poNumber); }}><Trash2 size={13} /></button></>}
@@ -102,7 +515,7 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
         {rows.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", padding: 28, color: "#78857f" }}>No orders match the filters.</td></tr>}</tbody>
       </table>
     </div>
-    {busy && <p style={{ fontSize: 12.5, color: "#6b7a75" }}>Working with the database...</p>}
+    {busy && <p className="om-no-print" style={{ fontSize: 12.5, color: "#6b7a75" }}>Working with the database...</p>}
     </>}
 
     {form && <Modal title={form.mode === "add" ? "Add order" : `Edit PO ${form.po}`} onClose={() => setForm(null)}>
