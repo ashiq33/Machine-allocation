@@ -499,10 +499,34 @@ export function validatePlan(doc: PlanDoc, comp: Computed): ValidationIssue[] {
   if (comp.unmatchedRolls.length) add("warning", "Production upload", "KnitOrder", `${comp.unmatchedRolls.length} production roll(s) could not be matched to a PO through PO->KO (their metres are not counted).`);
   if (comp.duplicateRollIds.length) add("warning", "Production upload", "RollID", `${comp.duplicateRollIds.length} duplicate roll ID(s): ${comp.duplicateRollIds.slice(0, 5).join(", ")}.`);
   if (comp.rateMissingGreiges.length) add("warning", "Production PDAY", "rate", `No rate found for greige(s): ${comp.rateMissingGreiges.slice(0, 8).join(", ")}${comp.rateMissingGreiges.length > 8 ? " ..." : ""}.`);
-  const poSet = new Set(doc.orders.map(o => o.poNumber));
-  const prodPoMissing = new Set<string>();
-  comp.rolls.forEach(r => { if (r.poNumber !== "" && !poSet.has(r.poNumber)) prodPoMissing.add(r.poNumber); });
-  if (prodPoMissing.size) add("info", "Production upload", "PO", `${prodPoMissing.size} PO(s) have production but are not in this month's order list.`);
+ const poSet = new Set(doc.orders.map(o => o.poNumber));
+const prodPoMissing = new Map<string, { kos: Set<string>; mtrs: number; rolls: number }>();
+comp.rolls.forEach(r => {
+  if (r.poNumber !== "" && !poSet.has(r.poNumber)) {
+    let entry = prodPoMissing.get(r.poNumber);
+    if (!entry) {
+      entry = { kos: new Set<string>(), mtrs: 0, rolls: 0 };
+      prodPoMissing.set(r.poNumber, entry);
+    }
+    if (r.knitOrder) entry.kos.add(r.knitOrder);
+    entry.mtrs += r.mtrs;
+    entry.rolls += 1;
+  }
+});
+if (prodPoMissing.size) {
+  const items = Array.from(prodPoMissing.entries()).map(([po, info]) => {
+    const koText = info.kos.size ? `KO ${Array.from(info.kos).join(", ")}` : "No KO";
+    const mtrText = `${Math.round(info.mtrs).toLocaleString()} m`;
+    return `${po} (${koText}, ${mtrText}, ${info.rolls} roll${info.rolls === 1 ? "" : "s"})`;
+  });
+  const preview = items.length <= 10 ? items.join(" · ") : `${items.slice(0, 10).join(" · ")} · +${items.length - 10} more`;
+  add(
+    "info",
+    "Production upload",
+    "PO / KO",
+    `${prodPoMissing.size} PO(s) have production but are not in this month's order list: ${preview}`,
+  );
+}
   return out;
 }
 
