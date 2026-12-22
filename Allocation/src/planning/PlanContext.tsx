@@ -298,7 +298,17 @@ export function PlanProvider({ role, userId, userEmail, enabled, children }: { r
     if (r.error) { setNotice({ kind: "error", text: r.error }); return false; }
     push(r.doc);
     if (r.ko) {
-      void savePoKoMap([{ po_number: r.poNumber, ko_number: r.ko }]).catch(err => {
+      const batch = makeBatch({
+        kind: "po_ko",
+        fileName: `manual:${r.poNumber}`,
+        fileHash: `manual-po-${r.poNumber}-${r.ko}-${Date.now()}`,
+        rowsTotal: 1,
+        rowsApplied: 1,
+        rowsSkipped: 0,
+        summary: { source: "manual order add", po: r.poNumber, ko: r.ko },
+        who
+      });
+      void savePoKoMap([{ po_number: r.poNumber, ko_number: r.ko }], batch).catch(err => {
         console.warn("Could not sync new PO/KO mapping to database:", err);
       });
     }
@@ -313,7 +323,17 @@ export function PlanProvider({ role, userId, userEmail, enabled, children }: { r
     if (r.doc !== doc) {
       push(r.doc);
       if (r.ko) {
-        void savePoKoMap([{ po_number: r.poNumber, ko_number: r.ko }]).catch(err => {
+        const batch = makeBatch({
+          kind: "po_ko",
+          fileName: `manual:${r.poNumber}`,
+          fileHash: `manual-po-upd-${r.poNumber}-${r.ko}-${Date.now()}`,
+          rowsTotal: 1,
+          rowsApplied: 1,
+          rowsSkipped: 0,
+          summary: { source: "manual order edit", po: r.poNumber, ko: r.ko },
+          who
+        });
+        void savePoKoMap([{ po_number: r.poNumber, ko_number: r.ko }], batch).catch(err => {
           console.warn("Could not sync updated PO/KO mapping to database:", err);
         });
       }
