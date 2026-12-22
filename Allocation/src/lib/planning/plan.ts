@@ -212,11 +212,44 @@ export function buildInputs(doc: PlanDoc, withManual: boolean): { inputs: OrderI
   }));
   const rolls = resolveRolls(doc.rolls, poKo).concat(manualRolls);
   const confirmed = confirmedByPo(rolls);
-  // Production Upload ledger, in upload order: a CUMULATIVE record replaces the produced total of the PO, a DAILY record adds to it.
+  // Track the latest production date present in rolls for each PO (ISO YYYY-MM-DD) so a stale
+  // cumulative Production Upload record never silently overwrites newer Extract roll data.
+  const latestRollDate = new Map<string, string>();
+  for (const r of rolls) {
+    if (!r.poNumber || !r.prodDate) continue;
+    const d = String(r.prodDate).trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const prev = latestRollDate.get(r.poNumber) ?? "";
+    if (d > prev) latestRollDate.set(r.poNumber, d);
+  }
+  // Production Upload ledger, in upload order: a CUMULATIVE record replaces the produced total of the PO
+  // only when it is at least as recent as the PO's latest roll date; a DAILY record adds to it.
   // (rolls + manual confirmations form the starting total; the two upload methods are never mixed inside one record.)
+  const appliedCumulative = new Set<string>();
+  const latestRecByPo = new Map<string, { mode: string; qty: number; productionDate: string }[]>();
   for (const rec of doc.productionRecords ?? []) {
-    const cur = confirmed.get(rec.poNumber) ?? 0;
-    confirmed.set(rec.poNumber, rec.mode === "cumulative" ? rec.qty : cur + rec.qty);
+    const list = latestRecByPo.get(rec.poNumber) ?? [];
+    list.push({ mode: rec.mode, qty: rec.qty, productionDate: String(rec.productionDate ?? "").trim().slice(0, 10) });
+    latestRecByPo.set(rec.poNumber, list);
+  }
+  for (const [po, recs] of latestRecByPo) {
+    const rollDate = latestRollDate.get(po) ?? "";
+    const rollQty = confirmed.get(po) ?? 0;
+    let total = rollQty;
+    for (const rec of recs) {
+      if (rec.mode === "cumulative") {
+        // Ignore a stale cumulative record when Extract rolls contain newer production dates for this PO.
+        if (rollDate && rec.productionDate && rec.productionDate < rollDate) {
+          if (!appliedCumulative.has(po)) total = rollQty;
+          continue;
+        }
+        total = rec.qty;
+        appliedCumulative.add(po);
+      } else {
+        total += rec.qty;
+      }
+    }
+    confirmed.set(po, total);
   }
   const actual = dominantMachineByPo(rolls);
   const inputs: OrderInput[] = doc.orders.map(o => {
