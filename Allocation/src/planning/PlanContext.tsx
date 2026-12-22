@@ -53,7 +53,7 @@ export interface PlanContextValue {
   applyAllocationUpload: (items: AllocItem[], meta: { fileName: string; fileHash: string }) => Promise<boolean>;
   applyProduction: (items: ProdItem[], meta: { mode: ProductionMode; date: string; fileName: string; fileHash: string; totalRows: number }) => Promise<boolean>;
   savePoKo: (items: KoItem[], saveUnmatched: boolean, meta: { fileName: string; fileHash: string }) => Promise<boolean>;
-  addOrder: (o: { poNumber: string; materialCode: string; description: string; qty: number }) => boolean;
+  addOrder: (o: { poNumber: string; ko?: string; materialCode: string; description: string; qty: number }) => boolean;
   updateOrder: (poNumber: string, patch: OrderPatch) => boolean;
   deleteOrder: (poNumber: string) => void;
   addConfirmation: (c: { poNumber: string; qty: number; prodDate: string | null; machineNo: number | null; note: string }) => boolean;
@@ -292,12 +292,17 @@ export function PlanProvider({ role, userId, userEmail, enabled, children }: { r
     return true;
   }, [canEditOrders, role, editBlockedReason, setNotice]);
 
-  const addOrder = useCallback((o: { poNumber: string; materialCode: string; description: string; qty: number }): boolean => {
+  const addOrder = useCallback((o: { poNumber: string; ko?: string; materialCode: string; description: string; qty: number }): boolean => {
     if (!doc || !guardOrders()) return false;
     const r = addOrderOp(doc, o, who);
     if (r.error) { setNotice({ kind: "error", text: r.error }); return false; }
     push(r.doc);
-    setNotice({ kind: "success", text: `PO ${o.poNumber} added and allocated. Press Save changes to store it.` });
+    if (r.ko) {
+      void savePoKoMap([{ po_number: r.poNumber, ko_number: r.ko }]).catch(err => {
+        console.warn("Could not sync new PO/KO mapping to database:", err);
+      });
+    }
+    setNotice({ kind: "success", text: `PO ${r.poNumber} (KO ${r.ko}) added and allocated. Press Save changes to store it.` });
     return true;
   }, [doc, push, who, guardOrders, setNotice]);
 
@@ -305,7 +310,14 @@ export function PlanProvider({ role, userId, userEmail, enabled, children }: { r
     if (!doc || !guardOrders()) return false;
     const r = updateOrderOp(doc, poNumber, patch, who);
     if (r.error) { setNotice({ kind: "error", text: r.error }); return false; }
-    if (r.doc !== doc) push(r.doc);
+    if (r.doc !== doc) {
+      push(r.doc);
+      if (r.ko) {
+        void savePoKoMap([{ po_number: r.poNumber, ko_number: r.ko }]).catch(err => {
+          console.warn("Could not sync updated PO/KO mapping to database:", err);
+        });
+      }
+    }
     return true;
   }, [doc, push, who, guardOrders, setNotice]);
 
