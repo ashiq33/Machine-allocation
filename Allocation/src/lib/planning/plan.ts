@@ -566,51 +566,116 @@ if (prodPoMissing.size) {
 
 // ---- order management (new / updated / deleted orders) -----------------------------------------
 
-export interface OrderPatch { poNumber?: string; materialCode?: string; description?: string; qty?: number | null }
+export interface OrderPatch { poNumber?: string; ko?: string; materialCode?: string; description?: string; qty?: number | null }
 
-export function addOrder(doc: PlanDoc, o: { poNumber: string; materialCode: string; description: string; qty: number }, who: string): { doc: PlanDoc; error: string } {
-  const po = o.poNumber.trim();
-  if (po === "") return { doc, error: "PO number is required." };
-  if (doc.orders.some(x => x.poNumber === po)) return { doc, error: `PO ${po} already exists in this plan.` };
-  if (!Number.isFinite(o.qty) || o.qty <= 0) return { doc, error: "Order quantity must be a number greater than zero." };
-  if (o.description.trim() === "") return { doc, error: "Description is required (the gauge is read from it)." };
-  const next = cloneDoc(doc);
-  next.orders.push({ source: "manual", line: next.orders.reduce((m, x) => Math.max(m, x.line), 0) + 1, poNumber: po, materialCode: o.materialCode.trim(), description: o.description.trim(), qty: o.qty,
-    priority: null, dueDate: null, lockedMachine: null, sortKeyOverride: null, schedStart: null, schedEnd: null });
-  hist(next, who, { poNumber: po, action: "order_add", fromMachine: null, toMachine: null, detail: `Order added manually: ${o.qty} m` });
-  return { doc: next, error: "" };
+/** Next sequential numeric PO number based on existing orders in the plan. */
+export function nextPoNumber(doc: PlanDoc): string {
+  let max = 200000000;
+  for (const o of doc.orders) {
+    const s = o.poNumber.trim();
+    if (/^\d+$/.test(s)) {
+      const n = Number(s);
+      if (Number.isSafeInteger(n) && n > max) max = n;
+    }
+  }
+  return String(max + 1);
 }
 
-export function updateOrder(doc: PlanDoc, poNumber: string, patch: OrderPatch, who: string): { doc: PlanDoc; error: string } {
+/** Next sequential numeric KO (Legacy) number based on existing PO -> KO mappings. */
+export function nextKoNumber(doc: PlanDoc): string {
+  let max = 10000;
+  for (const r of doc.poKo ?? []) {
+    const s = String(r.legacyNo ?? "").trim();
+    if (/^\d+$/.test(s)) {
+      const n = Number(s);
+      if (Number.isSafeInteger(n) && n > max) max = n;
+    }
+  }
+  return String(max + 1);
+}
+
+export function addOrder(
+  doc: PlanDoc,
+  o: { poNumber: string; ko?: string; materialCode: string; description: string; qty: number },
+  who: string
+): { doc: PlanDoc; error: string; poNumber: string; ko: string } {
+  const po = o.poNumber.trim() || nextPoNumber(doc);
+  const ko = (o.ko ?? "").trim() || nextKoNumber(doc);
+  if (doc.orders.some(x => x.poNumber === po)) return { doc, error: `PO ${po} already exists in this plan.`, poNumber: po, ko };
+  if (!Number.isFinite(o.qty) || o.qty <= 0) return { doc, error: "Order quantity must be a number greater than zero.", poNumber: po, ko };
+  if (o.description.trim() === "") return { doc, error: "Description is required (the gauge is read from it).", poNumber: po, ko };
+  const next = cloneDoc(doc);
+  next.orders.push({
+    source: "manual",
+    line: next.orders.reduce((m, x) => Math.max(m, x.line), 0) + 1,
+    poNumber: po,
+    materialCode: o.materialCode.trim(),
+    description: o.description.trim(),
+    qty: o.qty,
+    priority: null,
+    dueDate: null,
+    lockedMachine: null,
+    sortKeyOverride: null,
+    schedStart: null,
+    schedEnd: null
+  });
+  // Automatically register / update PO -> KO (Legacy) mapping in the plan
+  next.poKo = (next.poKo ?? []).filter(r => r.poNumber !== po);
+  next.poKo.push({ poNumber: po, legacyNo: ko });
+  hist(next, who, { poNumber: po, action: "order_add", fromMachine: null, toMachine: null, detail: `Order added manually: ${o.qty} m (KO ${ko})` });
+  return { doc: next, error: "", poNumber: po, ko };
+}
+
+export function updateOrder(doc: PlanDoc, poNumber: string, patch: OrderPatch, who: string): { doc: PlanDoc; error: string; poNumber: string; ko?: string } {
   const next = cloneDoc(doc);
   const o = next.orders.find(x => x.poNumber === poNumber);
-  if (!o) return { doc, error: `PO ${poNumber} was not found.` };
+  if (!o) return { doc, error: `PO ${poNumber} was not found.`, poNumber };
+  const oldPo = o.poNumber;
   const changes: string[] = [];
   if (patch.poNumber !== undefined && patch.poNumber.trim() !== o.poNumber) {
     const np = patch.poNumber.trim();
-    if (np === "") return { doc, error: "PO number cannot be empty." };
-    if (next.orders.some(x => x.poNumber === np)) return { doc, error: `PO ${np} already exists in this plan.` };
-    next.manualConfirmations.forEach(m => { if (m.poNumber === o.poNumber) m.poNumber = np; });
-    changes.push(`PO ${o.poNumber} -> ${np}`);
+    if (np === "") return { doc, error: "PO number cannot be empty.", poNumber: oldPo };
+    if (next.orders.some(x => x.poNumber === np)) return { doc, error: `PO ${np} already exists in this plan.`, poNumber: oldPo };
+    next.manualConfirmations.forEach(m => { if (m.poNumber === oldPo) m.poNumber = np; });
+    next.poKo = (next.poKo ?? []).map(r => r.poNumber === oldPo ? { ...r, poNumber: np } : r);
+    changes.push(`PO ${oldPo} -> ${np}`);
     o.poNumber = np;
+  }
+  let savedKo: string | undefined;
+  if (patch.ko !== undefined) {
+    const newKo = patch.ko.trim();
+    const existing = (next.poKo ?? []).find(r => r.poNumber === o.poNumber)?.legacyNo ?? "";
+    if (newKo !== existing) {
+      next.poKo = (next.poKo ?? []).filter(r => r.poNumber !== o.poNumber);
+      if (newKo !== "") {
+        next.poKo.push({ poNumber: o.poNumber, legacyNo: newKo });
+        savedKo = newKo;
+      }
+      changes.push(`KO ${existing || "-"} -> ${newKo || "-"}`);
+    }
   }
   if (patch.description !== undefined && patch.description.trim() !== o.description) { o.description = patch.description.trim(); changes.push("description"); }
   if (patch.materialCode !== undefined && patch.materialCode.trim() !== o.materialCode) { o.materialCode = patch.materialCode.trim(); changes.push("material code"); }
   if (patch.qty !== undefined && patch.qty !== o.qty) {
-    if (patch.qty !== null && (!Number.isFinite(patch.qty) || patch.qty <= 0)) return { doc, error: "Order quantity must be greater than zero." };
+    if (patch.qty !== null && (!Number.isFinite(patch.qty) || patch.qty <= 0)) return { doc, error: "Order quantity must be greater than zero.", poNumber: o.poNumber };
     changes.push(`qty ${o.qty ?? "-"} -> ${patch.qty ?? "-"}`);
     o.qty = patch.qty;
   }
-  if (changes.length === 0) return { doc, error: "" };
+  if (changes.length === 0) return { doc, error: "", poNumber: o.poNumber, ko: savedKo };
   hist(next, who, { poNumber: o.poNumber, action: "order_update", fromMachine: null, toMachine: null, detail: "Order edited: " + changes.join(", ") });
-  return { doc: next, error: "" };
+  return { doc: next, error: "", poNumber: o.poNumber, ko: savedKo };
 }
 
 export function deleteOrder(doc: PlanDoc, poNumber: string, who: string): PlanDoc {
   const next = cloneDoc(doc);
   next.orders = next.orders.filter(o => o.poNumber !== poNumber);
   next.manualConfirmations = next.manualConfirmations.filter(m => m.poNumber !== poNumber);
-  hist(next, who, { poNumber, action: "order_delete", fromMachine: null, toMachine: null, detail: "Order deleted from the plan" });
+  const removedRecIds = new Set((next.productionRecords ?? []).filter(r => r.poNumber === poNumber).map(r => r.id));
+  if (removedRecIds.size > 0) {
+    next.productionRecords = (next.productionRecords ?? []).filter(r => r.poNumber !== poNumber);
+    next.pendingRecordIds = (next.pendingRecordIds ?? []).filter(id => !removedRecIds.has(id));
+  }
+  hist(next, who, { poNumber, action: "order_delete", fromMachine: null, toMachine: null, detail: "Order deleted from the monthly plan" });
   return next;
 }
 
