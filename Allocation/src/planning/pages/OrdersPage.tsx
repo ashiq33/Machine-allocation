@@ -6,6 +6,7 @@ import { ChangeBar, GaugePill, Kpi, MachineSelect, Meter, Modal, PlanGate, PlanH
 import { usePersistentState } from "../usePersistent";
 import { AllocUploadPanel, PoKoPanel } from "../UploadPanels";
 import { barGaugeFromDescription, gaugeOf } from "../../lib/planning/derive";
+import { nextKoNumber, nextPoNumber } from "../../lib/planning/plan";
 import type { Computed, PlanDoc } from "../../lib/planning/plan";
 import type { OrderResult } from "../../lib/planning/types";
 
@@ -532,7 +533,7 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
   const [gauge, setGauge] = usePersistentState("wk-ui:orders:gauge", "all");
   const [source, setSource] = usePersistentState("wk-ui:orders:source", "all");
   const [tab, setTab] = usePersistentState<"orders" | "alloc" | "poko">("wk-ui:orders:tab", "orders");
-  const [form, setForm] = useState<{ mode: "add" | "edit"; po: string; newPo: string; material: string; description: string; qty: string } | null>(null);
+  const [form, setForm] = useState<{ mode: "add" | "edit"; po: string; newPo: string; ko: string; material: string; description: string; qty: string } | null>(null);
   const [conf, setConf] = useState<{ po: string; qty: string; date: string; machine: string; note: string } | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -571,8 +572,8 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
     if (!form) return;
     const qty = Number(form.qty);
     const ok = form.mode === "add"
-      ? addOrder({ poNumber: form.newPo, materialCode: form.material, description: form.description, qty })
-      : updateOrder(form.po, { poNumber: form.newPo, materialCode: form.material, description: form.description, qty });
+      ? addOrder({ poNumber: form.newPo, ko: form.ko, materialCode: form.material, description: form.description, qty })
+      : updateOrder(form.po, { poNumber: form.newPo, ko: form.ko, materialCode: form.material, description: form.description, qty });
     if (ok) setForm(null);
   };
   const submitConf = () => {
@@ -689,7 +690,7 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
           <button className="pl-btn" onClick={handlePrint} disabled={orders.length === 0} title="Print current order view">
             <Printer size={15} />Print
           </button>
-          {canEditOrders && <button className="pl-btn primary" onClick={() => setForm({ mode: "add", po: "", newPo: "", material: "", description: "", qty: "" })}><Plus size={15} />Add order</button>}
+          {canEditOrders && <button className="pl-btn primary" onClick={() => setForm({ mode: "add", po: "", newPo: "", ko: "", material: "", description: "", qty: "" })}><Plus size={15} />Add order</button>}
         </div>} />
       <PlanHeader />
       <div className="pl-kpis">
@@ -728,8 +729,8 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
               <td><span className={`pl-pill ${sourceBy.get(r.poNumber) === "manual" ? "violet" : "grey"}`}>{sourceBy.get(r.poNumber) === "manual" ? "manual" : "excel"}</span></td>
               <td style={{ whiteSpace: "nowrap" }}>
                 <button className="pl-btn small" disabled={!canChangeMachines} title="Confirm / update production" onClick={() => setConf({ po: r.poNumber, qty: "", date: new Date().toISOString().slice(0, 10), machine: r.machineNo !== null ? String(r.machineNo) : "", note: "" })}>Production</button>{" "}
-                {canEditOrders && <><button className="pl-btn small" title="Edit order" onClick={() => setForm({ mode: "edit", po: r.poNumber, newPo: r.poNumber, material: r.materialCode, description: r.description, qty: String(r.qty ?? "") })}><Edit3 size={13} /></button>{" "}
-                  <button className="pl-btn small danger" title="Delete order" onClick={() => { if (window.confirm(`Delete PO ${r.poNumber} from this plan? Its manual production confirmations are deleted too.`)) deleteOrder(r.poNumber); }}><Trash2 size={13} /></button></>}
+                {canEditOrders && <><button className="pl-btn small" title="Edit order" onClick={() => setForm({ mode: "edit", po: r.poNumber, newPo: r.poNumber, ko: r.ko, material: r.materialCode, description: r.description, qty: String(r.qty ?? "") })}><Edit3 size={13} /></button>{" "}
+                  <button className="pl-btn small danger" title="Delete order from month" onClick={() => { if (window.confirm(`Delete PO ${r.poNumber}${r.ko ? ` (KO ${r.ko})` : ""} (${n0(r.qty)} m) from this month?\nIts manual confirmations and production records will also be removed so the monthly total is reduced.`)) deleteOrder(r.poNumber); }}><Trash2 size={13} /> Delete</button></>}
               </td>
             </tr>;
           })}
@@ -739,18 +740,51 @@ function Inner({ doc, comp, orders, rollsByPo }: { doc: PlanDoc; comp: Computed;
       {busy && <p style={{ fontSize: 12.5, color: "#6b7a75" }}>Working with the database...</p>}
       </>}
 
-      {form && <Modal title={form.mode === "add" ? "Add order" : `Edit PO ${form.po}`} onClose={() => setForm(null)}>
-        <div className="pl-grid pl-g2" style={{ gap: 12 }}>
-          <div><label className="pl-label-f">PO number</label><input className="pl-input" style={{ width: "100%" }} value={form.newPo} onChange={e => setForm({ ...form, newPo: e.target.value })} /></div>
-          <div><label className="pl-label-f">Material code</label><input className="pl-input" style={{ width: "100%" }} value={form.material} onChange={e => setForm({ ...form, material: e.target.value })} /></div>
-        </div>
-        <label className="pl-label-f" style={{ marginTop: 12 }}>Description <small>(must contain the bar &amp; gauge, e.g. "10001 0 0 2BAR 28G ...")</small></label>
-        <input className="pl-input" style={{ width: "100%" }} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
-        <div style={{ fontSize: 12, margin: "6px 0 12px", color: previewGauge ? "#065f46" : "#b45309" }}>{previewGauge ? `Gauge found: ${previewGauge}` : "No gauge found yet - the order would be UNALLOCATED."}</div>
-        <label className="pl-label-f">Order quantity (m)</label><input className="pl-input" type="number" min={0} value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} />
-        <div className="pl-toolbar" style={{ marginTop: 16 }}><button className="pl-btn primary" onClick={submitForm}>{form.mode === "add" ? "Add order" : "Apply changes"}</button><button className="pl-btn" onClick={() => setForm(null)}>Cancel</button></div>
-        <p style={{ fontSize: 12, color: "#78857f" }}>Changes are saved to the database when you press "Save changes".</p>
-      </Modal>}
+      {form && (() => {
+        const autoPo = nextPoNumber(doc);
+        const autoKo = nextKoNumber(doc);
+        return <Modal title={form.mode === "add" ? "Add order" : `Edit PO ${form.po}`} onClose={() => setForm(null)}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <label className="pl-label-f" style={{ marginBottom: 4 }}>PO number</label>
+                {form.mode === "add" && <button type="button" className="pl-btn small" style={{ padding: "1px 7px", fontSize: 11, marginBottom: 4 }} onClick={() => setForm({ ...form, newPo: autoPo })}>Auto</button>}
+              </div>
+              <input className="pl-input" style={{ width: "100%" }} placeholder={form.mode === "add" ? `Auto: ${autoPo}` : ""} value={form.newPo} onChange={e => setForm({ ...form, newPo: e.target.value })} />
+            </div>
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <label className="pl-label-f" style={{ marginBottom: 4 }}>KO (Legacy)</label>
+                {form.mode === "add" && <button type="button" className="pl-btn small" style={{ padding: "1px 7px", fontSize: 11, marginBottom: 4 }} onClick={() => setForm({ ...form, ko: autoKo })}>Auto</button>}
+              </div>
+              <input className="pl-input" style={{ width: "100%" }} placeholder={form.mode === "add" ? `Auto: ${autoKo}` : "e.g. 10002"} value={form.ko} onChange={e => setForm({ ...form, ko: e.target.value })} />
+            </div>
+            <div>
+              <label className="pl-label-f" style={{ marginBottom: 4 }}>Material code</label>
+              <input className="pl-input" style={{ width: "100%" }} value={form.material} onChange={e => setForm({ ...form, material: e.target.value })} />
+            </div>
+          </div>
+          {form.mode === "add" && <div style={{ fontSize: 11.5, color: "#78857f", marginTop: 4 }}>Leave PO number or KO (Legacy) blank to automatically generate the next number in the system.</div>}
+          <label className="pl-label-f" style={{ marginTop: 12 }}>Description <small>(must contain the bar &amp; gauge, e.g. "10001 0 0 2BAR 28G ...")</small></label>
+          <input className="pl-input" style={{ width: "100%" }} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+          <div style={{ fontSize: 12, margin: "6px 0 12px", color: previewGauge ? "#10b981" : "#f59e0b" }}>{previewGauge ? `Gauge found: ${previewGauge}` : "No gauge found yet - the order would be UNALLOCATED."}</div>
+          <label className="pl-label-f">Order quantity (m)</label><input className="pl-input" type="number" min={0} value={form.qty} onChange={e => setForm({ ...form, qty: e.target.value })} />
+          <div className="pl-toolbar" style={{ marginTop: 16 }}>
+            <button className="pl-btn primary" onClick={submitForm}>{form.mode === "add" ? "Add order" : "Apply changes"}</button>
+            <button className="pl-btn" onClick={() => setForm(null)}>Cancel</button>
+            {form.mode === "edit" && <>
+              <span className="grow" />
+              <button className="pl-btn danger" onClick={() => {
+                if (window.confirm(`Delete PO ${form.po}${form.ko ? ` (KO ${form.ko})` : ""} from this month?\nIts manual confirmations and production records will also be removed so the monthly total is reduced.`)) {
+                  deleteOrder(form.po);
+                  setForm(null);
+                }
+              }}><Trash2 size={13} /> Delete from month</button>
+            </>}
+          </div>
+          <p style={{ fontSize: 12, color: "#78857f" }}>Changes are saved to the database when you press "Save changes".</p>
+        </Modal>;
+      })()}
 
       {conf && confOrder && <Modal title={`Production - PO ${conf.po}`} onClose={() => setConf(null)}>
         <div className="pl-kpis" style={{ gridTemplateColumns: "repeat(3,1fr)", marginBottom: 10 }}>
