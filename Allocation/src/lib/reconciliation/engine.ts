@@ -392,7 +392,7 @@ export function runReconciliation(
       byBatchLots.set(k, list);
     }
   }
-  const combinedBatches: CombinedBatchRow[] = Array.from(byBatchLots.entries()).map(([k, rows]) => {
+  const combinedBatches: CombinedBatchRow[] = Array.from(byBatchLots.values()).map(rows => {
     const first = rows[0];
     const combinedApmKg = round2(rows.reduce((s, r) => s + r.apmStockKg, 0));
     const sapStockKg = first.sapStockKg ?? 0;
