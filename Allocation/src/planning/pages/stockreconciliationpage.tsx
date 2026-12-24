@@ -1,0 +1,652 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Printer, Plus, Search, Trash2, Upload, FileSpreadsheet, Tag, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
+import {
+  DEFAULT_MANUAL_LOT_MAP,
+  exportReconciliationExcel,
+  parseReconciliationFile,
+  runReconciliation,
+} from "../../lib/reconciliation/engine";
+import type {
+  ApmStockRow,
+  ManualLotMapRow,
+  MatchedRow,
+  RefStockRow,
+  SapStockRow,
+} from "../../lib/reconciliation/engine";
+import {
+  loadReconData,
+  removeManualMapRow,
+  saveReconSnapshot,
+  upsertManualMapRow,
+} from "../../lib/reconciliation/db";
+import { usePlan } from "../PlanContext";
+import { Kpi, Title, n0 } from "../ui";
+
+const fmt2 = (v: number | null | undefined) =>
+  v === null || v === undefined || !Number.isFinite(v)
+    ? "-"
+    : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const fmt3 = (v: number | null | undefined) =>
+  v === null || v === undefined || !Number.isFinite(v)
+    ? "-"
+    : v.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+type Tab = "master" | "combined" | "unmatched_apm" | "unmatched_sap" | "label" | "total_print";
+
+export default function StockReconciliationPage() {
+  const { who } = usePlan();
+  const [apm, setApm] = useState<ApmStockRow[]>([]);
+  const [sap, setSap] = useState<SapStockRow[]>([]);
+  const [refRows, setRefRows] = useState<RefStockRow[]>([]);
+  const [manualMap, setManualMap] = useState<ManualLotMapRow[]>(DEFAULT_MANUAL_LOT_MAP);
+  const [source, setSource] = useState<"supabase" | "local">("local");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "success" | "error" | "info"; text: string } | null>(null);
+
+  const [tab, setTab] = useState<Tab>("master");
+  const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [printMode, setPrintMode] = useState<"none" | "label" | "total">("none");
+  const [selectedLot, setSelectedLot] = useState<string>("");
+  const [newMap, setNewMap] = useState<ManualLotMapRow>({ apmLot: "", sapBatch: "", sapMaterialCode: "", note: "" });
+  const [useNativeKgCone, setUseNativeKgCone] = useState(true);
+
+  const fullFileRef = useRef<HTMLInputElement | null>(null);
+  const apmFileRef = useRef<HTMLInputElement | null>(null);
+  const sapFileRef = useRef<HTMLInputElement | null>(null);
+  const refFileRef = useRef<HTMLInputElement | null>(null);
+
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const data = await loadReconData();
+      setApm(data.apm);
+      setSap(data.sap);
+      setRefRows(data.ref);
+      setManualMap(data.manualMap.length ? data.manualMap : DEFAULT_MANUAL_LOT_MAP);
+      setSource(data.source);
+      if (!selectedLot && data.apm.length > 0) setSelectedLot(data.apm[0].yarnLot);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const result = useMemo(
+    () => runReconciliation(apm, sap, refRows, manualMap),
+    [apm, sap, refRows, manualMap]
+  );
+
+  const filteredMaster = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return result.matched.filter(r => {
+      if (statusFilter === "ok" && r.status !== "MATCHED - OK") return false;
+      if (statusFilter === "wip" && r.status !== "MATCHED - OK (WIP+YARN)") return false;
+      if (statusFilter === "diff" && r.status !== "CHECK QTY DIFF") return false;
+      if (statusFilter === "p0" && r.matchMethod !== "P0: Manual Lot Map") return false;
+      if (statusFilter === "multi" && r.status !== "MULTI-BATCH - VERIFY") return false;
+      if (statusFilter === "unmatched" && r.status !== "UNMATCHED - VERIFY") return false;
+      if (!term) return true;
+      return [
+        r.apmLot, r.invoice, r.sapBatch, r.sapMaterialCode, r.sapMaterialDesc,
+        r.yarnId, r.yarnName, r.supplierLot, r.supplierName, r.location,
+        r.status, r.matchMethod, r.suitability, r.fabricCategory,
+      ].some(v => String(v ?? "").toLowerCase().includes(term));
+    });
+  }, [result.matched, q, statusFilter]);
+
+  const activeLabelRow: MatchedRow | null = useMemo(() => {
+    if (!result.matched.length) return null;
+    if (selectedLot) {
+      const hit = result.matched.find(r => r.apmLot === selectedLot);
+      if (hit) return hit;
+    }
+    return filteredMaster[0] ?? result.matched[0] ?? null;
+  }, [result.matched, filteredMaster, selectedLot]);
+
+  const handleUpload = async (file: File, forceKind?: "apm" | "sap" | "ref") => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const parsed = await parseReconciliationFile(file, forceKind);
+      if (!parsed.apm && !parsed.sap && !parsed.ref && !parsed.manualMap) {
+        setNotice({ kind: "error", text: `Could not detect APM, SAP, or Reference columns in "${file.name}".` });
+        return;
+      }
+      const nextApm = parsed.apm ?? apm;
+      const nextSap = parsed.sap ?? sap;
+      const nextRef = parsed.ref ?? refRows;
+      const nextMap = parsed.manualMap && parsed.manualMap.length > 0 ? parsed.manualMap : manualMap;
+
+      setApm(nextApm);
+      setSap(nextSap);
+      setRefRows(nextRef);
+      setManualMap(nextMap);
+      if (nextApm.length > 0 && !selectedLot) setSelectedLot(nextApm[0].yarnLot);
+
+      const savedTo = await saveReconSnapshot(
+        forceKind ?? "template",
+        file.name,
+        who || "user",
+        { apm: parsed.apm, sap: parsed.sap, ref: parsed.ref, manualMap: parsed.manualMap }
+      );
+      setSource(savedTo);
+      setNotice({
+        kind: "success",
+        text: `Imported ${parsed.detected.join(" · ")} from ${file.name} (saved to ${savedTo === "supabase" ? "Supabase database" : "browser storage — run migration 005 to enable cloud sync"}).`,
+      });
+    } catch (e) {
+      setNotice({ kind: "error", text: `Upload failed: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddMap = async () => {
+    if (!newMap.apmLot.trim() || !newMap.sapBatch.trim() || !newMap.sapMaterialCode.trim()) {
+      setNotice({ kind: "error", text: "APM Lot, SAP Batch, and SAP Material Code are all required." });
+      return;
+    }
+    const next = await upsertManualMapRow(
+      {
+        apmLot: newMap.apmLot.trim(),
+        sapBatch: newMap.sapBatch.trim().toUpperCase(),
+        sapMaterialCode: newMap.sapMaterialCode.trim().toUpperCase(),
+        note: newMap.note.trim(),
+      },
+      who || "user",
+      manualMap
+    );
+    setManualMap(next);
+    setNewMap({ apmLot: "", sapBatch: "", sapMaterialCode: "", note: "" });
+    setNotice({ kind: "success", text: `Saved manual lot override for APM Lot ${newMap.apmLot.trim()}.` });
+  };
+
+  const handleDeleteMap = async (apmLot: string) => {
+    const next = await removeManualMapRow(apmLot, manualMap);
+    setManualMap(next);
+    setNotice({ kind: "info", text: `Removed manual override for APM Lot ${apmLot}.` });
+  };
+
+  const triggerPrint = (mode: "label" | "total", lot?: string) => {
+    if (lot) setSelectedLot(lot);
+    setPrintMode(mode);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setPrintMode("none"), 300);
+    }, 80);
+  };
+
+  const s = result.summary;
+  const printStamp = new Date().toLocaleString("en-GB", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true,
+  });
+
+  const statusPill = (st: MatchedRow["status"]) => {
+    if (st === "MATCHED - OK") return <span className="pl-pill green">{st}</span>;
+    if (st === "MATCHED - OK (WIP+YARN)") return <span className="pl-pill blue">{st}</span>;
+    if (st === "CHECK QTY DIFF") return <span className="pl-pill amber">{st}</span>;
+    return <span className="pl-pill red">{st}</span>;
+  };
+
+  return (
+    <>
+      <style>{`
+        .sr-print-only { display: none; }
+        .sr-label-card {
+          background: #ffffff !important;
+          color: #000000 !important;
+          border: 2px solid #000000;
+          max-width: 780px;
+          margin: 0 auto;
+          font-family: Arial, Helvetica, sans-serif;
+        }
+        .sr-label-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 1.5px solid #000000;
+          padding: 10px 14px;
+        }
+        .sr-label-body {
+          padding: 20px 22px 14px;
+          text-align: center;
+        }
+        .sr-label-lot { font-size: 54px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; color: #000; }
+        .sr-label-id { font-size: 38px; font-weight: 800; line-height: 1.15; margin-top: 4px; color: #000; }
+        .sr-label-name { font-size: 30px; font-weight: 800; line-height: 1.18; margin: 10px 0 14px; color: #000; word-break: break-word; }
+        .sr-label-meta { font-size: 20px; line-height: 1.45; color: #000; }
+        .sr-label-strong { font-size: 28px; font-weight: 800; line-height: 1.35; margin-top: 6px; color: #000; }
+        .sr-label-comments { font-size: 18px; margin-top: 6px; color: #111; }
+        .sr-label-bottom {
+          text-align: left;
+          padding: 12px 18px 14px;
+          font-size: 18px;
+          line-height: 1.4;
+          color: #000;
+        }
+        .sr-label-foot {
+          display: flex;
+          justify-content: space-between;
+          padding: 8px 14px 4px;
+          font-size: 11px;
+          font-style: italic;
+          color: #222;
+        }
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+          body { background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .sr-screen-only, .pl-sidebar, .pl-topbar, .sidebar, .topbar { display: none !important; }
+          .sr-print-only { display: block !important; background: #fff !important; color: #000 !important; }
+          .sr-print-table { width: 100%; border-collapse: collapse; font-size: 9px; color: #000; }
+          .sr-print-table th, .sr-print-table td { border: 1px solid #333; padding: 4px 5px; text-align: left; }
+          .sr-print-table th { background: #1f2937 !important; color: #fff !important; font-weight: 700; }
+          .sr-print-table td.num, .sr-print-table th.num { text-align: right; }
+          .sr-print-table tr:nth-child(even) td { background: #f3f4f6 !important; }
+        }
+      `}</style>
+
+      {/* SCREEN VIEW */}
+      <div className="sr-screen-only">
+        <Title
+          title="Yarn Stock & APM–SAP Reconciliation"
+          subtitle="Upload APM, SAP, and Reference stock sheets (or the v6 template). Automatically matches lots via P0–P4 priority, handles combined lots & WIP+YARN splits, and prints Avg KG/Cone labels & Total Stock reports."
+          actions={
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button className="pl-btn small" onClick={() => void refresh()} disabled={loading || busy}>
+                <RefreshCw size={14} /> Refresh
+              </button>
+              <button className="pl-btn small" onClick={() => void exportReconciliationExcel(result)} disabled={!result.matched.length}>
+                <Download size={14} /> Download Excel
+              </button>
+              <button className="pl-btn small" onClick={() => triggerPrint("total")} disabled={!result.matched.length}>
+                <Printer size={14} /> Print Total Stock
+              </button>
+              <button className="pl-btn primary small" onClick={() => triggerPrint("label")} disabled={!activeLabelRow}>
+                <Tag size={14} /> Print Avg KG/Cone
+              </button>
+            </div>
+          }
+        />
+
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+          <span className={`pl-pill ${source === "supabase" ? "green" : "amber"}`}>
+            Storage: {source === "supabase" ? "Supabase Cloud DB" : "Local Browser Preview"}
+          </span>
+          <span className="pl-pill grey">APM: {s.totalApmRows} rows ({s.uniqueApmLots} lots)</span>
+          <span className="pl-pill grey">SAP: {s.totalSapRows} rows</span>
+          <span className="pl-pill grey">REF: {s.totalRefRows} rows</span>
+          <span className="pl-pill blue">P0 Combined Rules: {manualMap.length}</span>
+        </div>
+
+        {notice && (
+          <div className={`pl-notice ${notice.kind}`} style={{ marginBottom: 12 }}>
+            {notice.kind === "success" ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+            {notice.text}
+          </div>
+        )}
+
+        {/* KPI Cards */}
+        <div className="pl-kpis" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", marginBottom: 16 }}>
+          <Kpi label="Total APM Stock (KG)" value={fmt2(s.totalApmKg)} sub={`${n0(s.uniqueApmLots)} unique lots`} tone="good" />
+          <Kpi label="Total SAP Stock (KG)" value={fmt2(s.totalSapKg)} sub={`${n0(s.totalSapRows)} active rows`} />
+          <Kpi label="Net Variance (APM-SAP)" value={fmt2(s.netVarianceKg)} sub={`${s.qtyDiffOver1KgRows} rows > 1 KG diff`} tone={Math.abs(s.netVarianceKg) > 1000 ? "warn" : undefined} />
+          <Kpi label="Weighted Avg KG/Cone" value={fmt3(s.weightedAvgKgPerCone)} sub={`${n0(s.totalEstCones)} est. cones`} />
+          <Kpi label="Match Rate" value={`${(s.matchRate * 100).toFixed(1)}%`} sub={`P0-P2: ${s.matchedP0P1P2} · P3-P4: ${s.matchedP3P4}`} tone={s.flaggedUnmatchedOrMulti === 0 ? "good" : "warn"} />
+          <Kpi label="Flagged / Unmatched" value={String(s.flaggedUnmatchedOrMulti)} sub={`${s.wipYarnSplitRows} WIP+YARN split rows`} tone={s.flaggedUnmatchedOrMulti > 0 ? "bad" : "good"} />
+        </div>
+
+        {/* Upload Strip */}
+        <div className="pl-card" style={{ marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <h3 style={{ margin: 0 }}>Stock Data Upload</h3>
+              <p className="pl-sub-t" style={{ margin: "2px 0 0" }}>
+                Upload the full <b>APM_SAP_Auto_Reconciliation_Formula_Template_v6.xlsx</b> in one click, or update APM / SAP / Reference individually.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input ref={fullFileRef} type="file" accept=".xlsx,.xlsm,.xls" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void handleUpload(f); e.target.value = ""; }} />
+              <input ref={apmFileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void handleUpload(f, "apm"); e.target.value = ""; }} />
+              <input ref={sapFileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void handleUpload(f, "sap"); e.target.value = ""; }} />
+              <input ref={refFileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void handleUpload(f, "ref"); e.target.value = ""; }} />
+              <button className="pl-btn primary small" disabled={busy} onClick={() => fullFileRef.current?.click()}><FileSpreadsheet size={14} /> Upload Full Template</button>
+              <button className="pl-btn small" disabled={busy} onClick={() => apmFileRef.current?.click()}><Upload size={14} /> APM Stock</button>
+              <button className="pl-btn small" disabled={busy} onClick={() => sapFileRef.current?.click()}><Upload size={14} /> SAP Stock</button>
+              <button className="pl-btn small" disabled={busy} onClick={() => refFileRef.current?.click()}><Upload size={14} /> Reference Sheet</button>
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="pl-tabs" style={{ marginBottom: 14, flexWrap: "wrap" }}>
+          <button className={tab === "master" ? "active" : ""} onClick={() => setTab("master")}>Matching Master ({result.matched.length})</button>
+          <button className={tab === "combined" ? "active" : ""} onClick={() => setTab("combined")}>Combined Lots / P0 Map ({result.combinedBatches.length})</button>
+          <button className={tab === "unmatched_apm" ? "active" : ""} onClick={() => setTab("unmatched_apm")}>Unmatched APM ({result.unmatchedApm.length})</button>
+          <button className={tab === "unmatched_sap" ? "active" : ""} onClick={() => setTab("unmatched_sap")}>Unmatched SAP ({result.unmatchedSap.length})</button>
+          <button className={tab === "label" ? "active" : ""} onClick={() => setTab("label")}>Avg KG/Cone Label</button>
+          <button className={tab === "total_print" ? "active" : ""} onClick={() => setTab("total_print")}>Total Stock Report</button>
+        </div>
+
+        {/* TAB 1: MATCHING MASTER */}
+        {tab === "master" && (
+          <div className="pl-card">
+            <div className="pl-toolbar" style={{ marginBottom: 12 }}>
+              <div style={{ position: "relative", minWidth: 260, flex: 1 }}>
+                <Search size={14} style={{ position: "absolute", left: 10, top: 10, color: "#78857f" }} />
+                <input
+                  className="pl-input"
+                  style={{ width: "100%", paddingLeft: 32 }}
+                  placeholder="Universal search: Lot, Invoice, SAP Batch, Material, Yarn ID, Supplier..."
+                  value={q}
+                  onChange={e => setQ(e.target.value)}
+                />
+              </div>
+              <select className="pl-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                <option value="all">All statuses</option>
+                <option value="ok">MATCHED - OK</option>
+                <option value="wip">WIP+YARN Split</option>
+                <option value="diff">CHECK QTY DIFF (&gt; 1 KG)</option>
+                <option value="p0">P0 Combined Lots</option>
+                <option value="multi">MULTI-BATCH - VERIFY</option>
+                <option value="unmatched">UNMATCHED - VERIFY</option>
+              </select>
+              <span className="pl-pill grey">{filteredMaster.length} of {result.matched.length}</span>
+            </div>
+            <div className="pl-tablewrap" style={{ maxHeight: 540 }}>
+              <table className="pl-table">
+                <thead>
+                  <tr>
+                    <th>SL</th><th>APM Lot</th><th>Invoice</th><th>SAP Batch</th><th>Material</th>
+                    <th>Description</th><th>YID</th><th>Loc</th>
+                    <th className="num">APM (KG)</th><th className="num">Cones</th><th className="num">KG/Cone</th>
+                    <th className="num">SAP (KG)</th><th className="num">Diff (KG)</th>
+                    <th>Method</th><th>Status</th><th>Label</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredMaster.map(r => (
+                    <tr key={`${r.sl}-${r.apmLot}-${r.location}`}>
+                      <td>{r.sl}</td>
+                      <td><b>{r.apmLot}</b></td>
+                      <td>{r.invoice}</td>
+                      <td><b>{r.sapBatch}</b></td>
+                      <td>{r.sapMaterialCode}</td>
+                      <td style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.sapMaterialDesc}>{r.sapMaterialDesc}</td>
+                      <td>{r.yarnId}</td>
+                      <td>{r.location}</td>
+                      <td className="num">{fmt2(r.apmStockKg)}</td>
+                      <td className="num">{n0(r.estNoEnds)}</td>
+                      <td className="num"><b>{fmt3(r.kgPerCone)}</b></td>
+                      <td className="num">{fmt2(r.sapStockKg)}</td>
+                      <td className="num" style={{ color: r.diffKg !== null && Math.abs(r.diffKg) > 1 ? "#f59e0b" : "#10b981" }}>{fmt2(r.diffKg)}</td>
+                      <td><span className="pl-pill grey" style={{ fontSize: 10.5 }}>{r.matchMethod}</span></td>
+                      <td>{statusPill(r.status)}</td>
+                      <td>
+                        <button className="pl-btn small" title="Preview / Print Lot Label" onClick={() => { setSelectedLot(r.apmLot); setTab("label"); }}>
+                          <Tag size={12} /> Label
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredMaster.length === 0 && (
+                    <tr>
+                      <td colSpan={16} style={{ textAlign: "center", padding: 28, color: "#78857f" }}>
+                        {result.matched.length === 0 ? "Upload APM_SAP_Auto_Reconciliation_Formula_Template_v6.xlsx above to start." : "No records match your search."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: COMBINED LOTS / P0 MANUAL MAP */}
+        {tab === "combined" && (
+          <div className="pl-card">
+            <h3>Combined Lot-to-Batch Reconciliation (Priority 0)</h3>
+            <p className="pl-sub-t">Multiple APM lots mapped to a single SAP Batch are summed automatically before checking variance against SAP stock.</p>
+            <div className="pl-tablewrap" style={{ marginBottom: 18 }}>
+              <table className="pl-table">
+                <thead>
+                  <tr><th>SAP Batch</th><th>Material</th><th>Invoice</th><th>Combined APM Lots</th><th className="num">Combined APM (KG)</th><th className="num">SAP Stock (KG)</th><th className="num">Variance (KG)</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {result.combinedBatches.map(b => (
+                    <tr key={b.sapBatch}>
+                      <td><b>{b.sapBatch}</b></td>
+                      <td>{b.sapMaterialCode}</td>
+                      <td>{b.invoices}</td>
+                      <td><b>{b.apmLots.join(" + ")}</b></td>
+                      <td className="num">{fmt2(b.combinedApmKg)}</td>
+                      <td className="num">{fmt2(b.sapStockKg)}</td>
+                      <td className="num">{fmt2(b.varianceKg)}</td>
+                      <td><span className={`pl-pill ${b.status === "RECONCILED" ? "green" : "amber"}`}>{b.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Manual Lot-to-Batch Override Map</h3>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, marginBottom: 12 }}>
+              <input className="pl-input" placeholder="APM Lot (e.g. 4297)" value={newMap.apmLot} onChange={e => setNewMap({ ...newMap, apmLot: e.target.value })} />
+              <input className="pl-input" placeholder="SAP Batch (e.g. M501312140)" value={newMap.sapBatch} onChange={e => setNewMap({ ...newMap, sapBatch: e.target.value })} />
+              <input className="pl-input" placeholder="Material (e.g. YA0002506)" value={newMap.sapMaterialCode} onChange={e => setNewMap({ ...newMap, sapMaterialCode: e.target.value })} />
+              <input className="pl-input" placeholder="Note / reason" value={newMap.note} onChange={e => setNewMap({ ...newMap, note: e.target.value })} />
+              <button className="pl-btn primary small" onClick={() => void handleAddMap()}><Plus size={14} /> Add Override</button>
+            </div>
+            <div className="pl-tablewrap">
+              <table className="pl-table">
+                <thead><tr><th>APM Lot</th><th>SAP Batch</th><th>Material Code</th><th>Note / Reason</th><th>Action</th></tr></thead>
+                <tbody>
+                  {manualMap.map(m => (
+                    <tr key={m.apmLot}>
+                      <td><b>{m.apmLot}</b></td>
+                      <td>{m.sapBatch}</td>
+                      <td>{m.sapMaterialCode}</td>
+                      <td style={{ fontSize: 12 }}>{m.note}</td>
+                      <td><button className="pl-btn small danger" onClick={() => void handleDeleteMap(m.apmLot)}><Trash2 size={12} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: UNMATCHED APM */}
+        {tab === "unmatched_apm" && (
+          <div className="pl-card">
+            <h3>Unmatched / Multi-Batch APM Stock</h3>
+            <div className="pl-tablewrap">
+              <table className="pl-table">
+                <thead><tr><th>APM Lot</th><th>Invoice</th><th>Yarn ID</th><th>Location</th><th className="num">APM (KG)</th><th className="num">Est Cones</th><th>Status</th></tr></thead>
+                <tbody>
+                  {result.unmatchedApm.map(r => (
+                    <tr key={`${r.sl}-${r.apmLot}`}>
+                      <td><b>{r.apmLot}</b></td><td>{r.invoice}</td><td>{r.yarnId}</td><td>{r.location}</td>
+                      <td className="num">{fmt2(r.apmStockKg)}</td><td className="num">{n0(r.estNoEnds)}</td><td>{statusPill(r.status)}</td>
+                    </tr>
+                  ))}
+                  {result.unmatchedApm.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "#10b981" }}>0 Unmatched APM Rows — All active APM lots are matched.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: UNMATCHED SAP */}
+        {tab === "unmatched_sap" && (
+          <div className="pl-card">
+            <h3>Unmatched SAP Stock</h3>
+            <div className="pl-tablewrap">
+              <table className="pl-table">
+                <thead><tr><th>Material Code</th><th>Description</th><th>SAP Batch</th><th>Legacy / Invoice</th><th>Warp Lot</th><th className="num">SAP Stock (KG)</th></tr></thead>
+                <tbody>
+                  {result.unmatchedSap.map((r, i) => (
+                    <tr key={`${r.materialCode}-${r.batch}-${i}`}>
+                      <td>{r.materialCode}</td><td>{r.materialDesc}</td><td><b>{r.batch}</b></td><td>{r.legacyNo}</td><td>{r.warpLot}</td><td className="num">{fmt2(r.unresStock)}</td>
+                    </tr>
+                  ))}
+                  {result.unmatchedSap.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "#10b981" }}>0 Unmatched SAP Rows — All active SAP batches are matched.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: AVG KG/CONE PRINTABLE LOT LABEL */}
+        {tab === "label" && (
+          <div className="pl-card">
+            <div className="pl-toolbar" style={{ marginBottom: 14 }}>
+              <select className="pl-select" value={selectedLot} onChange={e => setSelectedLot(e.target.value)} style={{ minWidth: 260 }}>
+                {result.matched.map(r => (
+                  <option key={`${r.sl}-${r.apmLot}-${r.location}`} value={r.apmLot}>
+                    Lot {r.apmLot} · ID {r.yarnId} · {r.invoice} ({r.location})
+                  </option>
+                ))}
+              </select>
+              <label style={{ fontSize: 12.5, display: "flex", alignItems: "center", gap: 6 }}>
+                <input type="checkbox" checked={useNativeKgCone} onChange={e => setUseNativeKgCone(e.target.checked)} />
+                Use APM native KgPerCone (2 dec) when available
+              </label>
+              <span className="grow" />
+              <button className="pl-btn primary small" onClick={() => triggerPrint("label")} disabled={!activeLabelRow}>
+                <Printer size={14} /> Print Lot Label
+              </button>
+            </div>
+            {activeLabelRow ? (
+              <ApmLotLabelCard row={activeLabelRow} useNativeKgCone={useNativeKgCone} printStamp={printStamp} />
+            ) : (
+              <p style={{ color: "#78857f", textAlign: "center", padding: 24 }}>Upload APM stock data first to preview and print Lot Labels.</p>
+            )}
+          </div>
+        )}
+
+        {/* TAB 6: TOTAL STOCK PRINTABLE REPORT */}
+        {tab === "total_print" && (
+          <div className="pl-card">
+            <div className="pl-toolbar" style={{ marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>Printable Lot-Wise Total Stock Report</h3>
+              <span className="grow" />
+              <button className="pl-btn primary small" onClick={() => triggerPrint("total")} disabled={!result.matched.length}>
+                <Printer size={14} /> Print A4 Landscape
+              </button>
+            </div>
+            <div className="pl-tablewrap" style={{ maxHeight: 540 }}>
+              <table className="pl-table">
+                <thead>
+                  <tr>
+                    <th>SL</th><th>APM Lot</th><th>Invoice</th><th>SAP Batch</th><th>Material</th>
+                    <th>Description</th><th>YID</th><th>Loc</th><th className="num">APM (KG)</th>
+                    <th className="num">Est Cones</th><th className="num">KG/Cone</th><th className="num">SAP (KG)</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.matched.map(r => (
+                    <tr key={`tp-${r.sl}`}>
+                      <td>{r.sl}</td><td><b>{r.apmLot}</b></td><td>{r.invoice}</td><td>{r.sapBatch}</td><td>{r.sapMaterialCode}</td>
+                      <td>{r.sapMaterialDesc}</td><td>{r.yarnId}</td><td>{r.location}</td><td className="num">{fmt2(r.apmStockKg)}</td>
+                      <td className="num">{n0(r.estNoEnds)}</td><td className="num">{fmt3(r.kgPerCone)}</td><td className="num">{fmt2(r.sapStockKg)}</td><td>{r.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* PRINT-ONLY ISOLATED VIEWS */}
+      {printMode === "label" && activeLabelRow && (
+        <div className="sr-print-only" style={{ padding: "8mm" }}>
+          <ApmLotLabelCard row={activeLabelRow} useNativeKgCone={useNativeKgCone} printStamp={printStamp} />
+        </div>
+      )}
+
+      {printMode === "total" && (
+        <div className="sr-print-only">
+          <h2 style={{ margin: "0 0 2px", fontSize: 15 }}>KPP — KARNAPHULI POLYESTER PRODUCTS COMPANY LTD. (YOUNGONE)</h2>
+          <p style={{ margin: "0 0 8px", fontSize: 10 }}>
+            APM Lot-Wise Total Stock &amp; SAP Batch Mapping Report · Printed: {printStamp} · Total APM: <b>{fmt2(s.totalApmKg)} KG</b> · Total Cones: <b>{n0(s.totalEstCones)}</b> · Weighted Avg KG/Cone: <b>{fmt3(s.weightedAvgKgPerCone)}</b> · Total SAP: <b>{fmt2(s.totalSapKg)} KG</b>
+          </p>
+          <table className="sr-print-table">
+            <thead>
+              <tr>
+                <th>SL</th><th>APM Lot</th><th>Invoice</th><th>SAP Batch</th><th>Material</th>
+                <th>Material Description</th><th>YID</th><th>Loc</th>
+                <th className="num">APM (KG)</th><th className="num">Ends</th>
+                <th className="num">KG/Cone</th><th className="num">SAP (KG)</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.matched.map(r => (
+                <tr key={`pr-${r.sl}`}>
+                  <td>{r.sl}</td><td>{r.apmLot}</td><td>{r.invoice}</td><td>{r.sapBatch}</td><td>{r.sapMaterialCode}</td>
+                  <td>{r.sapMaterialDesc}</td><td>{r.yarnId}</td><td>{r.location}</td>
+                  <td className="num">{fmt2(r.apmStockKg)}</td><td className="num">{n0(r.estNoEnds)}</td>
+                  <td className="num">{fmt3(r.kgPerCone)}</td><td className="num">{fmt2(r.sapStockKg)}</td><td>{r.status}</td>
+                </tr>
+              ))}
+              <tr style={{ fontWeight: 700, background: "#e5e7eb" }}>
+                <td colSpan={8}>TOTAL ({result.matched.length} rows)</td>
+                <td className="num">{fmt2(s.totalApmKg)}</td>
+                <td className="num">{n0(s.totalEstCones)}</td>
+                <td className="num">{fmt3(s.weightedAvgKgPerCone)}</td>
+                <td className="num">{fmt2(s.totalSapKg)}</td>
+                <td>Net Diff: {fmt2(s.netVarianceKg)} KG</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow; useNativeKgCone: boolean; printStamp: string }) {
+  const avgConeDisplay = useNativeKgCone && row.kgPerConeRaw !== null ? row.kgPerConeRaw.toFixed(2) : row.kgPerCone.toFixed(3);
+  return (
+    <div>
+      <div className="sr-label-card">
+        <div className="sr-label-head">
+          <div style={{ textAlign: "left" }}>
+            <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>KPP</div>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>KARNAPHULI POLYESTER PRODUCTS COMPANY LTD.</div>
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>YOUNGONE</div>
+        </div>
+        <div className="sr-label-body">
+          <div className="sr-label-lot">Lot: {row.apmLot}</div>
+          <div className="sr-label-id">ID: {row.yarnId}</div>
+          <div className="sr-label-name">Name: {row.yarnName || row.sapMaterialDesc}</div>
+          <div className="sr-label-meta">
+            <div>Supplier Lot: {row.supplierLot || "-"}</div>
+            <div>Shade: {row.shade} - {row.shadeName || "RAW"}</div>
+            <div>Supplier : {row.supplierName || "-"}</div>
+          </div>
+          <div className="sr-label-strong">Invoice: {row.invoice || "-"}</div>
+          <div className="sr-label-strong">Avg Cone KGs: {avgConeDisplay}</div>
+          <div className="sr-label-comments">{row.lotComments || `${n0(row.estNoEnds)} CONE`}</div>
+        </div>
+        <div className="sr-label-bottom">
+          <div><b>Suitability:</b> {row.suitability || "Warp Knit"}</div>
+          <div><b>Fabric Category:</b> {row.fabricCategory || "APPAREL"}</div>
+          <div style={{ marginTop: 4 }}>{row.createdDate || "-"}</div>
+        </div>
+      </div>
+      <div className="sr-label-foot" style={{ maxWidth: 780, margin: "0 auto" }}>
+        <span>Date: {printStamp}</span>
+        <span>APM - Arel Process Management</span>
+      </div>
+    </div>
+  );
+}
