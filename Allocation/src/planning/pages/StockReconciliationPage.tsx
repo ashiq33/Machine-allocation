@@ -355,41 +355,51 @@ export default function StockReconciliationPage() {
           .sr-label-wrap {
             max-width: none !important;
             width: 100% !important;
-            height: 190mm !important;
+            height: 174mm !important;
             padding: 0 !important;
             margin: 0 !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
             box-sizing: border-box !important;
+            overflow: visible !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             page-break-after: avoid !important;
           }
           .sr-label-wrap .sr-label-card {
             flex: 1 1 auto !important;
+            min-height: 0 !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
             border: 2.5px solid #000000 !important;
           }
-          .sr-label-wrap .sr-label-head { padding: 12px 22px !important; }
+          .sr-label-wrap .sr-label-head { flex-shrink: 0 !important; padding: 10px 20px !important; }
           .sr-label-wrap .sr-label-body {
             flex: 1 1 auto !important;
+            min-height: 0 !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: center !important;
-            padding: 14px 28px !important;
+            padding: 8px 24px !important;
           }
-          .sr-label-wrap .sr-label-lot { font-size: 62px !important; }
-          .sr-label-wrap .sr-label-id { font-size: 40px !important; }
-          .sr-label-wrap .sr-label-name { font-size: 32px !important; margin: 10px 0 12px !important; }
-          .sr-label-wrap .sr-label-sap-row { font-size: 26px !important; padding: 10px 18px !important; margin: 8px 0 14px !important; }
-          .sr-label-wrap .sr-label-meta { font-size: 22px !important; line-height: 1.45 !important; }
-          .sr-label-wrap .sr-label-strong { font-size: 32px !important; margin-top: 8px !important; }
-          .sr-label-wrap .sr-label-comments { font-size: 21px !important; margin-top: 6px !important; }
-          .sr-label-wrap .sr-label-bottom { font-size: 19px !important; padding: 12px 22px 14px !important; }
-          .sr-label-wrap .sr-label-foot { font-size: 12px !important; padding: 6px 2px 0 !important; }
+          .sr-label-wrap .sr-label-lot { font-size: 56px !important; }
+          .sr-label-wrap .sr-label-id { font-size: 36px !important; }
+          .sr-label-wrap .sr-label-name { font-size: 28px !important; margin: 6px 0 8px !important; }
+          .sr-label-wrap .sr-label-sap-row { font-size: 23px !important; padding: 8px 16px !important; margin: 6px 0 10px !important; }
+          .sr-label-wrap .sr-label-meta { font-size: 19px !important; line-height: 1.38 !important; }
+          .sr-label-wrap .sr-label-strong { font-size: 28px !important; margin-top: 6px !important; }
+          .sr-label-wrap .sr-label-comments { font-size: 18px !important; margin-top: 4px !important; }
+          .sr-label-wrap .sr-label-bottom { flex-shrink: 0 !important; font-size: 17px !important; padding: 8px 20px 10px !important; }
+          .sr-label-wrap .sr-label-foot {
+            flex-shrink: 0 !important;
+            display: flex !important;
+            justify-content: space-between !important;
+            font-size: 12px !important;
+            padding: 5px 2px 2px !important;
+            color: #000000 !important;
+          }
           .sr-print-table { width: 100%; border-collapse: collapse; font-size: 9px; color: #000; }
           .sr-print-table th, .sr-print-table td { border: 1px solid #333; padding: 4px 5px; text-align: left; }
           .sr-print-table th { background: #1f2937 !important; color: #fff !important; font-weight: 700; }
