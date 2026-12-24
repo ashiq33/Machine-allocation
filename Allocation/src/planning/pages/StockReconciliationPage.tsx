@@ -51,7 +51,7 @@ export default function StockReconciliationPage() {
   const [printMode, setPrintMode] = useState<"none" | "label" | "total">("none");
   const [selectedLot, setSelectedLot] = useState<string>("");
   const [newMap, setNewMap] = useState<ManualLotMapRow>({ apmLot: "", sapBatch: "", sapMaterialCode: "", note: "" });
-  const [useNativeKgCone, setUseNativeKgCone] = useState(true);
+  const [labelDisplay, setLabelDisplay] = useState<"avg" | "apm" | "both">("avg");
 
   const fullFileRef = useRef<HTMLInputElement | null>(null);
   const apmFileRef = useRef<HTMLInputElement | null>(null);
@@ -600,17 +600,19 @@ export default function StockReconciliationPage() {
                   </option>
                 ))}
               </select>
-              <label style={{ fontSize: 12.5, display: "flex", alignItems: "center", gap: 6 }}>
-                <input type="checkbox" checked={useNativeKgCone} onChange={e => setUseNativeKgCone(e.target.checked)} />
-                Use APM native KgPerCone (2 dec) when available
-              </label>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 12.5, color: "#94a3b8" }}>Show on label:</span>
+                <button type="button" className={`pl-btn small ${labelDisplay === "avg" ? "primary" : ""}`} onClick={() => setLabelDisplay("avg")}>Avg KG/Cone</button>
+                <button type="button" className={`pl-btn small ${labelDisplay === "apm" ? "primary" : ""}`} onClick={() => setLabelDisplay("apm")}>APM (KG)</button>
+                <button type="button" className={`pl-btn small ${labelDisplay === "both" ? "primary" : ""}`} onClick={() => setLabelDisplay("both")}>Both</button>
+              </div>
               <span className="grow" />
               <button className="pl-btn primary small" onClick={() => triggerPrint("label")} disabled={!activeLabelRow}>
                 <Printer size={14} /> Print Lot Label
               </button>
             </div>
             {activeLabelRow ? (
-              <ApmLotLabelCard row={activeLabelRow} useNativeKgCone={useNativeKgCone} printStamp={printStamp} />
+              <ApmLotLabelCard row={activeLabelRow} labelDisplay={labelDisplay} printStamp={printStamp} />
             ) : (
               <p style={{ color: "#78857f", textAlign: "center", padding: 24 }}>Upload APM stock data first to preview and print Lot Labels.</p>
             )}
@@ -654,7 +656,7 @@ export default function StockReconciliationPage() {
       {/* PRINT-ONLY ISOLATED VIEWS */}
       {printMode === "label" && activeLabelRow && (
         <div className="sr-print-only">
-          <ApmLotLabelCard row={activeLabelRow} useNativeKgCone={useNativeKgCone} printStamp={printStamp} />
+          <ApmLotLabelCard row={activeLabelRow} labelDisplay={labelDisplay} printStamp={printStamp} />
         </div>
       )}
 
@@ -698,8 +700,9 @@ export default function StockReconciliationPage() {
   );
 }
 
-function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow; useNativeKgCone: boolean; printStamp: string }) {
-  const avgConeDisplay = useNativeKgCone && row.kgPerConeRaw !== null ? row.kgPerConeRaw.toFixed(2) : row.kgPerCone.toFixed(3);
+function ApmLotLabelCard({ row, labelDisplay, printStamp }: { row: MatchedRow; labelDisplay: "avg" | "apm" | "both"; printStamp: string }) {
+  const avgConeDisplay = row.kgPerCone.toFixed(3);
+  const apmKgDisplay = fmt2(row.apmStockKg);
   return (
     <div className="sr-label-wrap">
       <div className="sr-label-card">
@@ -728,7 +731,12 @@ function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow
             <div>Supplier : {row.supplierName || "-"}</div>
           </div>
           <div className="sr-label-strong">Invoice: {row.invoice || "-"}</div>
-          <div className="sr-label-strong">Avg Cone KGs: {avgConeDisplay}</div>
+          {(labelDisplay === "avg" || labelDisplay === "both") && (
+            <div className="sr-label-strong">Avg Cone KGs: {avgConeDisplay}</div>
+          )}
+          {(labelDisplay === "apm" || labelDisplay === "both") && (
+            <div className="sr-label-strong">APM Stock (KG): {apmKgDisplay} KG</div>
+          )}
           <div className="sr-label-comments">{row.lotComments || `${n0(row.estNoEnds)} CONE`}</div>
         </div>
         <div className="sr-label-bottom">
