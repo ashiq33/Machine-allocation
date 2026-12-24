@@ -58,6 +58,7 @@ export default function StockReconciliationPage() {
   const [selectedLot, setSelectedLot] = useState<string>("");
   const [newMap, setNewMap] = useState<ManualLotMapRow>({ apmLot: "", sapBatch: "", sapMaterialCode: "", note: "" });
   const [labelDisplay, setLabelDisplay] = useState<"avg" | "apm" | "both">("avg");
+  const [labelSearch, setLabelSearch] = useState<string>("");
   const [snapshots, setSnapshots] = useState<ReconSnapshotMeta[]>([]);
   const [snapType, setSnapType] = useState<"monthly" | "yearly">("monthly");
   const [snapMonth, setSnapMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
@@ -113,14 +114,26 @@ export default function StockReconciliationPage() {
     });
   }, [result.matched, q, statusFilter]);
 
+  const labelOptions = useMemo(() => {
+    const term = labelSearch.trim().toLowerCase();
+    if (!term) return result.matched;
+    return result.matched.filter(r =>
+      [
+        r.apmLot, r.invoice, r.sapBatch, r.sapMaterialCode, r.sapMaterialDesc,
+        r.yarnId, r.yarnName, r.supplierLot, r.supplierName, r.location,
+        r.suitability, r.fabricCategory,
+      ].some(v => String(v ?? "").toLowerCase().includes(term))
+    );
+  }, [result.matched, labelSearch]);
+
   const activeLabelRow: MatchedRow | null = useMemo(() => {
-    if (!result.matched.length) return null;
+    if (!labelOptions.length) return null;
     if (selectedLot) {
-      const hit = result.matched.find(r => r.apmLot === selectedLot);
+      const hit = labelOptions.find(r => r.apmLot === selectedLot);
       if (hit) return hit;
     }
-    return filteredMaster[0] ?? result.matched[0] ?? null;
-  }, [result.matched, filteredMaster, selectedLot]);
+    return labelOptions[0] ?? null;
+  }, [labelOptions, selectedLot]);
 
   const handleUpload = async (file: File, forceKind?: "apm" | "sap" | "ref") => {
     setBusy(true);
@@ -770,13 +783,47 @@ export default function StockReconciliationPage() {
               <button type="button" className="pl-btn small" onClick={() => setTab("master")}>
                 <ArrowLeft size={14} /> Back
               </button>
-              <select className="pl-select" value={selectedLot} onChange={e => setSelectedLot(e.target.value)} style={{ minWidth: 260 }}>
-                {result.matched.map(r => (
+              <div style={{ position: "relative", minWidth: 230, flex: "1 1 230px", maxWidth: 340 }}>
+                <Search size={14} style={{ position: "absolute", left: 10, top: 10, color: "#78857f" }} />
+                <input
+                  className="pl-input"
+                  style={{ width: "100%", paddingLeft: 32, paddingRight: labelSearch ? 28 : 10 }}
+                  placeholder="Type Lot, Batch, Material, Invoice, ID..."
+                  value={labelSearch}
+                  onChange={e => {
+                    setLabelSearch(e.target.value);
+                    const term = e.target.value.trim().toLowerCase();
+                    if (term) {
+                      const first = result.matched.find(r =>
+                        [
+                          r.apmLot, r.invoice, r.sapBatch, r.sapMaterialCode, r.sapMaterialDesc,
+                          r.yarnId, r.yarnName, r.supplierLot, r.supplierName, r.location,
+                        ].some(v => String(v ?? "").toLowerCase().includes(term))
+                      );
+                      if (first) setSelectedLot(first.apmLot);
+                    }
+                  }}
+                />
+                {labelSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setLabelSearch("")}
+                    style={{ position: "absolute", right: 8, top: 6, background: "transparent", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 16, lineHeight: 1 }}
+                  >
+                    &times;
+                  </button>
+                )}
+              </div>
+              <select className="pl-select" value={activeLabelRow?.apmLot ?? ""} onChange={e => setSelectedLot(e.target.value)} style={{ minWidth: 240 }}>
+                {labelOptions.map(r => (
                   <option key={`${r.sl}-${r.apmLot}-${r.location}`} value={r.apmLot}>
-                    Lot {r.apmLot} · ID {r.yarnId} · {r.invoice} ({r.location})
+                    Lot {r.apmLot} · ID {r.yarnId} · {r.sapBatch} · {r.invoice} ({r.location})
                   </option>
                 ))}
+                {labelOptions.length === 0 && <option value="">No matching lot</option>}
               </select>
+              <span className="pl-pill grey">{labelOptions.length} / {result.matched.length}</span>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ fontSize: 12.5, color: "#94a3b8" }}>Show on label:</span>
                 <button type="button" className={`pl-btn small ${labelDisplay === "avg" ? "primary" : ""}`} onClick={() => setLabelDisplay("avg")}>Avg KG/Cone</button>
