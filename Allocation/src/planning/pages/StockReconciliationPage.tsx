@@ -737,7 +737,7 @@ function ApmLotLabelCard({ row, labelDisplay, printStamp }: { row: MatchedRow; l
           {(labelDisplay === "apm" || labelDisplay === "both") && (
             <div className="sr-label-strong">APM Stock (KG): {apmKgDisplay} KG</div>
           )}
-          <div className="sr-label-comments">{row.lotComments || `${n0(row.estNoEnds)} CONE`}</div>
+          <div className="sr-label-comments">{n0(row.estNoEnds)} CONE &times; {avgConeDisplay} KG = {apmKgDisplay} KG</div>
         </div>
         <div className="sr-label-bottom">
           <div>
