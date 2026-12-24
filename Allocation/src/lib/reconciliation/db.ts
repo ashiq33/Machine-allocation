@@ -298,3 +298,204 @@ export async function removeManualMapRow(apmLot: string, current: ManualLotMapRo
   }
   return next;
 }
+
+
+// ============================================================================
+// Clear Active Stock Data (Supabase + localStorage)
+// ============================================================================
+
+export async function clearReconStock(includeManualMap = false): Promise<"supabase" | "local"> {
+  try {
+    localStorage.removeItem(LS_APM);
+    localStorage.removeItem(LS_SAP);
+    localStorage.removeItem(LS_REF);
+    if (includeManualMap) localStorage.removeItem(LS_MAP);
+    localStorage.setItem(LS_META, JSON.stringify(new Date().toISOString()));
+  } catch {
+    // ignore storage errors
+  }
+
+  if (!isSupabaseConfigured || !supabase) return "local";
+
+  try {
+    const delApm = await supabase.from("yarn_apm_stock").delete().neq("yarn_lot", "__never__");
+    if (delApm.error) throw delApm.error;
+    const delSap = await supabase.from("yarn_sap_stock").delete().neq("batch", "__never__");
+    if (delSap.error) throw delSap.error;
+    const delRef = await supabase.from("yarn_ref_stock").delete().neq("batch", "__never__");
+    if (delRef.error) throw delRef.error;
+    if (includeManualMap) {
+      const delMap = await supabase.from("yarn_manual_lot_map").delete().neq("apm_lot", "__never__");
+      if (delMap.error) throw delMap.error;
+    }
+    return "supabase";
+  } catch (err) {
+    console.warn("Supabase clear failed:", err);
+    throw err;
+  }
+}
+
+// ============================================================================
+// Monthly / Yearly Archive Snapshots
+// ============================================================================
+
+const LS_SNAPS = "wk-recon:snapshots";
+
+export interface ReconSnapshotMeta {
+  id: string;
+  periodType: "monthly" | "yearly";
+  periodKey: string;
+  label: string;
+  apmRows: number;
+  sapRows: number;
+  totalApmKg: number;
+  totalSapKg: number;
+  netVarianceKg: number;
+  avgKgPerCone: number;
+  savedBy: string;
+  savedAt: string;
+}
+
+export interface ReconSnapshotFull extends ReconSnapshotMeta {
+  payload: {
+    apm: ApmStockRow[];
+    sap: SapStockRow[];
+    ref: RefStockRow[];
+    manualMap: ManualLotMapRow[];
+  };
+}
+
+export async function listReconSnapshots(): Promise<ReconSnapshotMeta[]> {
+  if (!isSupabaseConfigured || !supabase) {
+    const all = lsGet<ReconSnapshotFull[]>(LS_SNAPS, []);
+    return all.map(({ payload: _p, ...meta }) => meta).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  }
+  try {
+    const { data, error } = await supabase
+      .from("yarn_stock_snapshots")
+      .select("id,period_type,period_key,label,apm_rows,sap_rows,total_apm_kg,total_sap_kg,net_variance_kg,avg_kg_per_cone,saved_by,saved_at")
+      .order("period_key", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((r: any) => ({
+      id: String(r.id),
+      periodType: r.period_type === "yearly" ? "yearly" : "monthly",
+      periodKey: String(r.period_key ?? ""),
+      label: String(r.label ?? ""),
+      apmRows: Number(r.apm_rows ?? 0),
+      sapRows: Number(r.sap_rows ?? 0),
+      totalApmKg: Number(r.total_apm_kg ?? 0),
+      totalSapKg: Number(r.total_sap_kg ?? 0),
+      netVarianceKg: Number(r.net_variance_kg ?? 0),
+      avgKgPerCone: Number(r.avg_kg_per_cone ?? 0),
+      savedBy: String(r.saved_by ?? ""),
+      savedAt: String(r.saved_at ?? ""),
+    }));
+  } catch (err) {
+    console.warn("Falling back to localStorage for snapshots:", err);
+    const all = lsGet<ReconSnapshotFull[]>(LS_SNAPS, []);
+    return all.map(({ payload: _p, ...meta }) => meta).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  }
+}
+
+export async function saveReconArchiveSnapshot(
+  input: {
+    periodType: "monthly" | "yearly";
+    periodKey: string;
+    label: string;
+    apmRows: number;
+    sapRows: number;
+    totalApmKg: number;
+    totalSapKg: number;
+    netVarianceKg: number;
+    avgKgPerCone: number;
+    savedBy: string;
+    payload: {
+      apm: ApmStockRow[];
+      sap: SapStockRow[];
+      ref: RefStockRow[];
+      manualMap: ManualLotMapRow[];
+    };
+  }
+): Promise<"supabase" | "local"> {
+  const now = new Date().toISOString();
+  const localId = `${input.periodType}-${input.periodKey}`;
+  const allLocal = lsGet<ReconSnapshotFull[]>(LS_SNAPS, []).filter(
+    s => !(s.periodType === input.periodType && s.periodKey === input.periodKey)
+  );
+  allLocal.unshift({
+    id: localId,
+    periodType: input.periodType,
+    periodKey: input.periodKey,
+    label: input.label,
+    apmRows: input.apmRows,
+    sapRows: input.sapRows,
+    totalApmKg: input.totalApmKg,
+    totalSapKg: input.totalSapKg,
+    netVarianceKg: input.netVarianceKg,
+    avgKgPerCone: input.avgKgPerCone,
+    savedBy: input.savedBy,
+    savedAt: now,
+    payload: input.payload,
+  });
+  lsSet(LS_SNAPS, allLocal);
+
+  if (!isSupabaseConfigured || !supabase) return "local";
+
+  try {
+    const { error } = await supabase.from("yarn_stock_snapshots").upsert(
+      {
+        period_type: input.periodType,
+        period_key: input.periodKey,
+        label: input.label,
+        apm_rows: input.apmRows,
+        sap_rows: input.sapRows,
+        total_apm_kg: input.totalApmKg,
+        total_sap_kg: input.totalSapKg,
+        net_variance_kg: input.netVarianceKg,
+        avg_kg_per_cone: input.avgKgPerCone,
+        payload: input.payload,
+        saved_by: input.savedBy,
+        saved_at: now,
+      },
+      { onConflict: "period_type,period_key" }
+    );
+    if (error) throw error;
+    return "supabase";
+  } catch (err) {
+    console.warn("Supabase snapshot save failed, kept in localStorage:", err);
+    return "local";
+  }
+}
+
+export async function loadReconArchiveSnapshot(id: string): Promise<ReconSnapshotFull["payload"] | null> {
+  if (!isSupabaseConfigured || !supabase) {
+    return lsGet<ReconSnapshotFull[]>(LS_SNAPS, []).find(s => s.id === id)?.payload ?? null;
+  }
+  try {
+    const { data, error } = await supabase
+      .from("yarn_stock_snapshots")
+      .select("payload")
+      .eq("id", id)
+      .single();
+    if (error) throw error;
+    const p = (data as any)?.payload;
+    if (!p) return null;
+    return {
+      apm: Array.isArray(p.apm) ? p.apm : [],
+      sap: Array.isArray(p.sap) ? p.sap : [],
+      ref: Array.isArray(p.ref) ? p.ref : [],
+      manualMap: Array.isArray(p.manualMap) ? p.manualMap : DEFAULT_MANUAL_LOT_MAP,
+    };
+  } catch {
+    return lsGet<ReconSnapshotFull[]>(LS_SNAPS, []).find(s => s.id === id)?.payload ?? null;
+  }
+}
+
+export async function deleteReconArchiveSnapshot(id: string): Promise<void> {
+  const nextLocal = lsGet<ReconSnapshotFull[]>(LS_SNAPS, []).filter(s => s.id !== id);
+  lsSet(LS_SNAPS, nextLocal);
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from("yarn_stock_snapshots").delete().eq("id", id);
+    if (error) console.warn("Supabase snapshot delete warning:", error.message);
+  }
+}
