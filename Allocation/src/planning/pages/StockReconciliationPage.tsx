@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Download, Printer, Plus, Search, Trash2, Upload, FileSpreadsheet, Tag, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
+import { Archive, ArrowLeft, Download, FolderOpen, Printer, Plus, Save, Search, Trash2, Upload, FileSpreadsheet, Tag, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 import {
   DEFAULT_MANUAL_LOT_MAP,
   exportReconciliationExcel,
@@ -14,11 +14,17 @@ import type {
   SapStockRow,
 } from "../../lib/reconciliation/engine";
 import {
+  clearReconStock,
+  deleteReconArchiveSnapshot,
+  listReconSnapshots,
+  loadReconArchiveSnapshot,
   loadReconData,
   removeManualMapRow,
+  saveReconArchiveSnapshot,
   saveReconSnapshot,
   upsertManualMapRow,
 } from "../../lib/reconciliation/db";
+import type { ReconSnapshotMeta } from "../../lib/reconciliation/db";
 import { usePlan } from "../PlanContext";
 import { Kpi, Title, n0 } from "../ui";
 
@@ -32,7 +38,7 @@ const fmt3 = (v: number | null | undefined) =>
     ? "-"
     : v.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 
-type Tab = "master" | "combined" | "unmatched_apm" | "unmatched_sap" | "label" | "total_print";
+type Tab = "master" | "combined" | "unmatched_apm" | "unmatched_sap" | "label" | "total_print" | "archives";
 
 export default function StockReconciliationPage() {
   const { who } = usePlan();
@@ -52,6 +58,12 @@ export default function StockReconciliationPage() {
   const [selectedLot, setSelectedLot] = useState<string>("");
   const [newMap, setNewMap] = useState<ManualLotMapRow>({ apmLot: "", sapBatch: "", sapMaterialCode: "", note: "" });
   const [labelDisplay, setLabelDisplay] = useState<"avg" | "apm" | "both">("avg");
+  const [snapshots, setSnapshots] = useState<ReconSnapshotMeta[]>([]);
+  const [snapType, setSnapType] = useState<"monthly" | "yearly">("monthly");
+  const [snapMonth, setSnapMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
+  const [snapYear, setSnapYear] = useState<string>(() => String(new Date().getFullYear()));
+  const [snapLabel, setSnapLabel] = useState<string>("");
+  const [snapFilter, setSnapFilter] = useState<"all" | "monthly" | "yearly">("all");
 
   const fullFileRef = useRef<HTMLInputElement | null>(null);
   const apmFileRef = useRef<HTMLInputElement | null>(null);
@@ -61,12 +73,13 @@ export default function StockReconciliationPage() {
   const refresh = async () => {
     setLoading(true);
     try {
-      const data = await loadReconData();
+      const [data, snaps] = await Promise.all([loadReconData(), listReconSnapshots()]);
       setApm(data.apm);
       setSap(data.sap);
       setRefRows(data.ref);
       setManualMap(data.manualMap.length ? data.manualMap : DEFAULT_MANUAL_LOT_MAP);
       setSource(data.source);
+      setSnapshots(snaps);
       if (!selectedLot && data.apm.length > 0) setSelectedLot(data.apm[0].yarnLot);
     } finally {
       setLoading(false);
@@ -171,6 +184,95 @@ export default function StockReconciliationPage() {
     const next = await removeManualMapRow(apmLot, manualMap);
     setManualMap(next);
     setNotice({ kind: "info", text: `Removed manual override for APM Lot ${apmLot}.` });
+  };
+
+  const handleClearData = async () => {
+    if (!window.confirm("Clear ALL imported APM, SAP, and Reference stock data from the screen AND the Supabase database?\n\n(Your P0 combined-lot rules and saved Monthly / Yearly snapshots will be kept safe.)")) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const target = await clearReconStock(false);
+      setApm([]);
+      setSap([]);
+      setRefRows([]);
+      setSelectedLot("");
+      setNotice({
+        kind: "success",
+        text: `Cleared all imported APM, SAP, and Reference stock data (${target === "supabase" ? "deleted from Supabase database & browser" : "cleared from browser storage"}). Ready to upload new data.`,
+      });
+    } catch (e) {
+      setNotice({ kind: "error", text: `Could not clear database: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveSnapshot = async () => {
+    if (apm.length === 0 && sap.length === 0) {
+      setNotice({ kind: "error", text: "Upload stock data first before saving a snapshot." });
+      return;
+    }
+    const periodKey = snapType === "monthly" ? snapMonth.trim() : snapYear.trim();
+    if (!periodKey) {
+      setNotice({ kind: "error", text: `Please choose a valid ${snapType === "monthly" ? "month" : "year"}.` });
+      return;
+    }
+    const defaultLabel = snapType === "monthly"
+      ? new Date(`${periodKey}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
+      : `Year ${periodKey}`;
+    setBusy(true);
+    try {
+      const savedTo = await saveReconArchiveSnapshot({
+        periodType: snapType,
+        periodKey,
+        label: snapLabel.trim() || defaultLabel,
+        apmRows: s.totalApmRows,
+        sapRows: s.totalSapRows,
+        totalApmKg: s.totalApmKg,
+        totalSapKg: s.totalSapKg,
+        netVarianceKg: s.netVarianceKg,
+        avgKgPerCone: s.weightedAvgKgPerCone,
+        savedBy: who || "user",
+        payload: { apm, sap, ref: refRows, manualMap },
+      });
+      setSnapshots(await listReconSnapshots());
+      setSnapLabel("");
+      setNotice({
+        kind: "success",
+        text: `Saved ${snapType} snapshot "${snapLabel.trim() || defaultLabel}" (${periodKey}) to ${savedTo === "supabase" ? "Supabase database" : "browser storage — run migration 006 for cloud sync"}.`,
+      });
+    } catch (e) {
+      setNotice({ kind: "error", text: `Snapshot save failed: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLoadSnapshot = async (meta: ReconSnapshotMeta) => {
+    setBusy(true);
+    try {
+      const payload = await loadReconArchiveSnapshot(meta.id);
+      if (!payload) {
+        setNotice({ kind: "error", text: `Could not load snapshot "${meta.label}".` });
+        return;
+      }
+      setApm(payload.apm);
+      setSap(payload.sap);
+      setRefRows(payload.ref);
+      setManualMap(payload.manualMap.length ? payload.manualMap : DEFAULT_MANUAL_LOT_MAP);
+      if (payload.apm.length > 0) setSelectedLot(payload.apm[0].yarnLot);
+      setTab("master");
+      setNotice({ kind: "success", text: `Loaded ${meta.periodType} snapshot "${meta.label}" (${meta.periodKey}) into view.` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSnapshot = async (meta: ReconSnapshotMeta) => {
+    if (!window.confirm(`Delete saved ${meta.periodType} snapshot "${meta.label}" (${meta.periodKey})?`)) return;
+    await deleteReconArchiveSnapshot(meta.id);
+    setSnapshots(prev => prev.filter(x => x.id !== meta.id));
+    setNotice({ kind: "info", text: `Deleted snapshot "${meta.label}".` });
   };
 
   const triggerPrint = (mode: "label" | "total", lot?: string) => {
@@ -476,6 +578,7 @@ export default function StockReconciliationPage() {
               <button className="pl-btn small" disabled={busy} onClick={() => apmFileRef.current?.click()}><Upload size={14} /> APM Stock</button>
               <button className="pl-btn small" disabled={busy} onClick={() => sapFileRef.current?.click()}><Upload size={14} /> SAP Stock</button>
               <button className="pl-btn small" disabled={busy} onClick={() => refFileRef.current?.click()}><Upload size={14} /> Reference Sheet</button>
+              <button className="pl-btn danger small" disabled={busy || (apm.length === 0 && sap.length === 0 && refRows.length === 0)} onClick={() => void handleClearData()}><Trash2 size={14} /> Clear Data</button>
             </div>
           </div>
         </div>
@@ -488,6 +591,7 @@ export default function StockReconciliationPage() {
           <button type="button" className={`sr-tab ${tab === "unmatched_sap" ? "active" : ""}`} onClick={() => setTab("unmatched_sap")}>Unmatched SAP ({result.unmatchedSap.length})</button>
           <button type="button" className={`sr-tab ${tab === "label" ? "active" : ""}`} onClick={() => setTab("label")}>Avg KG/Cone Label</button>
           <button type="button" className={`sr-tab ${tab === "total_print" ? "active" : ""}`} onClick={() => setTab("total_print")}>Total Stock Report</button>
+          <button type="button" className={`sr-tab ${tab === "archives" ? "active" : ""}`} onClick={() => setTab("archives")}><Archive size={13} style={{ marginRight: 5, verticalAlign: -2 }} />Monthly / Yearly ({snapshots.length})</button>
         </div>
 
         {/* TAB 1: MATCHING MASTER */}
@@ -722,6 +826,78 @@ export default function StockReconciliationPage() {
                       <td className="num">{n0(r.estNoEnds)}</td><td className="num">{fmt3(r.kgPerCone)}</td><td className="num">{fmt2(r.sapStockKg)}</td><td>{r.status}</td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 7: MONTHLY / YEARLY ARCHIVE SNAPSHOTS */}
+        {tab === "archives" && (
+          <div className="pl-card">
+            <div className="pl-toolbar" style={{ marginBottom: 12 }}>
+              <button type="button" className="pl-btn small" onClick={() => setTab("master")}>
+                <ArrowLeft size={14} /> Back
+              </button>
+              <h3 style={{ margin: 0 }}>Save &amp; Browse Monthly / Yearly Snapshots</h3>
+            </div>
+            <p className="pl-sub-t" style={{ marginBottom: 14 }}>
+              Save the current active reconciliation as a permanent <b>Monthly</b> or <b>Yearly</b> snapshot before clearing data for the next period.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 18 }}>
+              <select className="pl-select" value={snapType} onChange={e => setSnapType(e.target.value as "monthly" | "yearly")}>
+                <option value="monthly">Monthly Snapshot</option>
+                <option value="yearly">Yearly Snapshot</option>
+              </select>
+              {snapType === "monthly" ? (
+                <input className="pl-input" type="month" value={snapMonth} onChange={e => setSnapMonth(e.target.value)} />
+              ) : (
+                <input className="pl-input" type="number" min="2020" max="2100" value={snapYear} onChange={e => setSnapYear(e.target.value)} placeholder="Year (e.g. 2026)" />
+              )}
+              <input className="pl-input" placeholder="Optional label (e.g. Dec 2026 Final)" value={snapLabel} onChange={e => setSnapLabel(e.target.value)} />
+              <button type="button" className="pl-btn primary small" disabled={busy || (apm.length === 0 && sap.length === 0)} onClick={() => void handleSaveSnapshot()}>
+                <Save size={14} /> Save Snapshot
+              </button>
+            </div>
+
+            <div className="pl-toolbar" style={{ marginBottom: 10 }}>
+              <select className="pl-select" value={snapFilter} onChange={e => setSnapFilter(e.target.value as "all" | "monthly" | "yearly")}>
+                <option value="all">All periods ({snapshots.length})</option>
+                <option value="monthly">Monthly only ({snapshots.filter(x => x.periodType === "monthly").length})</option>
+                <option value="yearly">Yearly only ({snapshots.filter(x => x.periodType === "yearly").length})</option>
+              </select>
+            </div>
+
+            <div className="pl-tablewrap">
+              <table className="pl-table">
+                <thead>
+                  <tr>
+                    <th>Type</th><th>Period</th><th>Label</th>
+                    <th className="num">APM (KG)</th><th className="num">SAP (KG)</th><th className="num">Variance</th>
+                    <th className="num">Avg KG/Cone</th><th className="num">Rows</th><th>Saved</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshots.filter(x => snapFilter === "all" || x.periodType === snapFilter).map(meta => (
+                    <tr key={meta.id}>
+                      <td><span className={`pl-pill ${meta.periodType === "yearly" ? "violet" : "blue"}`}>{meta.periodType}</span></td>
+                      <td><b>{meta.periodKey}</b></td>
+                      <td>{meta.label}</td>
+                      <td className="num">{fmt2(meta.totalApmKg)}</td>
+                      <td className="num">{fmt2(meta.totalSapKg)}</td>
+                      <td className="num">{fmt2(meta.netVarianceKg)}</td>
+                      <td className="num">{fmt3(meta.avgKgPerCone)}</td>
+                      <td className="num">{meta.apmRows} / {meta.sapRows}</td>
+                      <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>{new Date(meta.savedAt).toLocaleDateString()}</td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <button type="button" className="pl-btn small" onClick={() => void handleLoadSnapshot(meta)}><FolderOpen size={12} /> Load</button>{" "}
+                        <button type="button" className="pl-btn small danger" onClick={() => void handleDeleteSnapshot(meta)}><Trash2 size={12} /></button>
+                      </td>
+                    </tr>
+                  ))}
+                  {snapshots.filter(x => snapFilter === "all" || x.periodType === snapFilter).length === 0 && (
+                    <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "#78857f" }}>No saved snapshots yet. Choose Monthly or Yearly above and click Save Snapshot.</td></tr>
+                  )}
                 </tbody>
               </table>
             </div>
