@@ -214,36 +214,112 @@ export default function StockReconciliationPage() {
           border-bottom: 1.5px solid #000000;
           padding: 10px 14px;
         }
+        .sr-label-wrap {
+          max-width: 960px;
+          margin: 0 auto;
+          page-break-inside: avoid;
+          break-inside: avoid;
+        }
+        .sr-label-card {
+          background: #ffffff !important;
+          color: #000000 !important;
+          border: 2px solid #000000;
+          width: 100%;
+          font-family: Arial, Helvetica, sans-serif;
+          box-sizing: border-box;
+        }
+        .sr-label-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 1.5px solid #000000;
+          padding: 8px 16px;
+        }
         .sr-label-body {
-          padding: 20px 22px 14px;
+          padding: 14px 20px 10px;
           text-align: center;
         }
-        .sr-label-lot { font-size: 54px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; color: #000; }
-        .sr-label-id { font-size: 38px; font-weight: 800; line-height: 1.15; margin-top: 4px; color: #000; }
-        .sr-label-name { font-size: 30px; font-weight: 800; line-height: 1.18; margin: 10px 0 14px; color: #000; word-break: break-word; }
-        .sr-label-meta { font-size: 20px; line-height: 1.45; color: #000; }
-        .sr-label-strong { font-size: 28px; font-weight: 800; line-height: 1.35; margin-top: 6px; color: #000; }
-        .sr-label-comments { font-size: 18px; margin-top: 6px; color: #111; }
+        .sr-label-lot { font-size: 48px; font-weight: 800; line-height: 1.05; letter-spacing: -0.5px; color: #000; }
+        .sr-label-id { font-size: 32px; font-weight: 800; line-height: 1.15; margin-top: 2px; color: #000; }
+        .sr-label-name { font-size: 26px; font-weight: 800; line-height: 1.18; margin: 8px 0 10px; color: #000; word-break: break-word; }
+        .sr-label-sap-row {
+          display: flex;
+          justify-content: center;
+          gap: 28px;
+          flex-wrap: wrap;
+          margin: 6px 0 10px;
+          padding: 6px 12px;
+          border-top: 1px dashed #333;
+          border-bottom: 1px dashed #333;
+          font-size: 22px;
+          font-weight: 800;
+          color: #000;
+        }
+        .sr-label-meta { font-size: 18px; line-height: 1.38; color: #000; }
+        .sr-label-strong { font-size: 25px; font-weight: 800; line-height: 1.28; margin-top: 4px; color: #000; }
+        .sr-label-comments { font-size: 16px; margin-top: 4px; color: #111; }
         .sr-label-bottom {
-          text-align: left;
-          padding: 12px 18px 14px;
-          font-size: 18px;
-          line-height: 1.4;
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          padding: 8px 16px 10px;
+          font-size: 16px;
+          line-height: 1.35;
           color: #000;
         }
         .sr-label-foot {
           display: flex;
           justify-content: space-between;
-          padding: 8px 14px 4px;
-          font-size: 11px;
+          padding: 5px 4px 0;
+          font-size: 10.5px;
           font-style: italic;
           color: #222;
         }
         @media print {
-          @page { size: A4 landscape; margin: 10mm; }
-          body { background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          .sr-screen-only, .pl-sidebar, .pl-topbar, .sidebar, .topbar { display: none !important; }
-          .sr-print-only { display: block !important; background: #fff !important; color: #000 !important; }
+          @page { size: A4 landscape; margin: 8mm; }
+          html, body {
+            background: #ffffff !important;
+            color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          body * { visibility: hidden !important; }
+          .sr-screen-only,
+          header, nav, aside, footer,
+          .topbar, .pl-topbar, .sidebar, .pl-sidebar,
+          .app-header, .app-footer, .pl-footer, .pl-mobile-bar {
+            display: none !important;
+          }
+          .sr-print-only, .sr-print-only * {
+            visibility: visible !important;
+          }
+          .sr-print-only {
+            display: block !important;
+            position: fixed !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            width: 100% !important;
+            background: #ffffff !important;
+            color: #000000 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            z-index: 99999 !important;
+            box-sizing: border-box !important;
+          }
+          .sr-print-only.sr-print-total {
+            position: static !important;
+          }
+          .sr-label-wrap {
+            max-width: 100% !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            page-break-after: avoid !important;
+          }
           .sr-print-table { width: 100%; border-collapse: collapse; font-size: 9px; color: #000; }
           .sr-print-table th, .sr-print-table td { border: 1px solid #333; padding: 4px 5px; text-align: left; }
           .sr-print-table th { background: #1f2937 !important; color: #fff !important; font-weight: 700; }
@@ -567,13 +643,13 @@ export default function StockReconciliationPage() {
 
       {/* PRINT-ONLY ISOLATED VIEWS */}
       {printMode === "label" && activeLabelRow && (
-        <div className="sr-print-only" style={{ padding: "8mm" }}>
+        <div className="sr-print-only">
           <ApmLotLabelCard row={activeLabelRow} useNativeKgCone={useNativeKgCone} printStamp={printStamp} />
         </div>
       )}
 
       {printMode === "total" && (
-        <div className="sr-print-only">
+        <div className="sr-print-only sr-print-total">
           <h2 style={{ margin: "0 0 2px", fontSize: 15 }}>KPP — KARNAPHULI POLYESTER PRODUCTS COMPANY LTD. (YOUNGONE)</h2>
           <p style={{ margin: "0 0 8px", fontSize: 10 }}>
             APM Lot-Wise Total Stock &amp; SAP Batch Mapping Report · Printed: {printStamp} · Total APM: <b>{fmt2(s.totalApmKg)} KG</b> · Total Cones: <b>{n0(s.totalEstCones)}</b> · Weighted Avg KG/Cone: <b>{fmt3(s.weightedAvgKgPerCone)}</b> · Total SAP: <b>{fmt2(s.totalSapKg)} KG</b>
@@ -615,12 +691,12 @@ export default function StockReconciliationPage() {
 function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow; useNativeKgCone: boolean; printStamp: string }) {
   const avgConeDisplay = useNativeKgCone && row.kgPerConeRaw !== null ? row.kgPerConeRaw.toFixed(2) : row.kgPerCone.toFixed(3);
   return (
-    <div>
+    <div className="sr-label-wrap">
       <div className="sr-label-card">
         <div className="sr-label-head">
           <div style={{ textAlign: "left" }}>
-            <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1 }}>KPP</div>
-            <div style={{ fontSize: 13, fontWeight: 700 }}>KARNAPHULI POLYESTER PRODUCTS COMPANY LTD.</div>
+            <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1 }}>KPP</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700 }}>KARNAPHULI POLYESTER PRODUCTS COMPANY LTD.</div>
           </div>
           <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>YOUNGONE</div>
         </div>
@@ -628,6 +704,10 @@ function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow
           <div className="sr-label-lot">Lot: {row.apmLot}</div>
           <div className="sr-label-id">ID: {row.yarnId}</div>
           <div className="sr-label-name">Name: {row.yarnName || row.sapMaterialDesc}</div>
+          <div className="sr-label-sap-row">
+            <span>SAP Batch: {row.sapBatch || "UNMATCHED"}</span>
+            <span>SAP Material: {row.sapMaterialCode || "UNMATCHED"}</span>
+          </div>
           <div className="sr-label-meta">
             <div>Supplier Lot: {row.supplierLot || "-"}</div>
             <div>Shade: {row.shade} - {row.shadeName || "RAW"}</div>
@@ -638,12 +718,17 @@ function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow
           <div className="sr-label-comments">{row.lotComments || `${n0(row.estNoEnds)} CONE`}</div>
         </div>
         <div className="sr-label-bottom">
-          <div><b>Suitability:</b> {row.suitability || "Warp Knit"}</div>
-          <div><b>Fabric Category:</b> {row.fabricCategory || "APPAREL"}</div>
-          <div style={{ marginTop: 4 }}>{row.createdDate || "-"}</div>
+          <div>
+            <div><b>Suitability:</b> {row.suitability || "Warp Knit"}</div>
+            <div><b>Fabric Category:</b> {row.fabricCategory || "APPAREL"}</div>
+          </div>
+          <div style={{ textAlign: "right" }}>
+            <div><b>Location:</b> {row.location || "-"}</div>
+            <div>{row.createdDate || "-"}</div>
+          </div>
         </div>
       </div>
-      <div className="sr-label-foot" style={{ maxWidth: 780, margin: "0 auto" }}>
+      <div className="sr-label-foot">
         <span>Date: {printStamp}</span>
         <span>APM - Arel Process Management</span>
       </div>
