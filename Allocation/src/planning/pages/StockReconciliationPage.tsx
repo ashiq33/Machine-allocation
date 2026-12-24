@@ -217,13 +217,23 @@ export default function StockReconciliationPage() {
         .sr-label-wrap {
           max-width: 960px;
           margin: 0 auto;
+          background: #ffffff !important;
+          padding: 10px 14px 8px;
+          border-radius: 4px;
           page-break-inside: avoid;
           break-inside: avoid;
+        }
+        .sr-label-wrap,
+        .sr-label-wrap *,
+        .sr-label-card,
+        .sr-label-card * {
+          color: #000000 !important;
+          -webkit-text-fill-color: #000000 !important;
         }
         .sr-label-card {
           background: #ffffff !important;
           color: #000000 !important;
-          border: 2px solid #000000;
+          border: 2px solid #000000 !important;
           width: 100%;
           font-family: Arial, Helvetica, sans-serif;
           box-sizing: border-box;
@@ -703,7 +713,11 @@ function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow
         <div className="sr-label-body">
           <div className="sr-label-lot">Lot: {row.apmLot}</div>
           <div className="sr-label-id">ID: {row.yarnId}</div>
-          <div className="sr-label-name">Name: {row.yarnName || row.sapMaterialDesc}</div>
+          <div className="sr-label-name">
+            Name: {row.sapMaterialDesc && row.sapMaterialDesc !== "UNMATCHED" && row.sapMaterialDesc !== "MULTI-BATCH - VERIFY"
+              ? row.sapMaterialDesc
+              : row.yarnName}
+          </div>
           <div className="sr-label-sap-row">
             <span>SAP Batch: {row.sapBatch || "UNMATCHED"}</span>
             <span>SAP Material: {row.sapMaterialCode || "UNMATCHED"}</span>
@@ -730,7 +744,7 @@ function ApmLotLabelCard({ row, useNativeKgCone, printStamp }: { row: MatchedRow
       </div>
       <div className="sr-label-foot">
         <span>Date: {printStamp}</span>
-        <span>APM - Arel Process Management</span>
+        <span style={{ fontStyle: "normal", fontWeight: 700, letterSpacing: 0.4 }}>DEVELOPED BY MD ASHIQ SHAHARIAR</span>
       </div>
     </div>
   );
