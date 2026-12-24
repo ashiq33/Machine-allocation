@@ -257,7 +257,7 @@ export default function StockReconciliationPage() {
         <Title
           title="Yarn Stock & APM–SAP Reconciliation"
           subtitle="Upload APM, SAP, and Reference stock sheets (or the v6 template). Automatically matches lots via P0–P4 priority, handles combined lots & WIP+YARN splits, and prints Avg KG/Cone labels & Total Stock reports."
-          actions={
+          action={
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button className="pl-btn small" onClick={() => void refresh()} disabled={loading || busy}>
                 <RefreshCw size={14} /> Refresh
