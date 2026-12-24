@@ -29,6 +29,7 @@ import DataPage from "./planning/pages/DataPage";
 import PlanSettings from "./planning/pages/SettingsPage";
 import OrdersPage from "./planning/pages/OrdersPage";
 import ProductionUploadPage from "./planning/pages/ProductionUploadPage";
+import StockReconciliationPage from "./planning/pages/StockReconciliationPage";
 import "./app.css";
 
 function useReports(enabled: boolean, locationKey: string, pathname: string, search: string) {
@@ -481,6 +482,7 @@ export default function App() {
       <Route path="/history" element={<RoleGuard role={role} allowed={["admin","boss"]}><HistoryPage reports={reports}/></RoleGuard>}/>
       <Route path="/analytics" element={<RoleGuard role={role} allowed={["admin","boss"]}><Analytics key={location.key} reports={reports}/></RoleGuard>}/>
       <Route path="/stock" element={<RoleGuard role={role} allowed={["admin","boss"]}><StockPage reports={reports}/></RoleGuard>}/>
+      <Route path="/stock-reconciliation" element={<RoleGuard role={role} allowed={["admin","boss","user"]}><StockReconciliationPage/></RoleGuard>}/>
       <Route path="/restricted" element={<RestrictedPage role={role}/>}/>
       <Route path="/login" element={<Navigate to="/" replace/>}/>
       <Route path="*" element={<Navigate to="/" replace/>}/>
