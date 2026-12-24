@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Printer, Plus, Search, Trash2, Upload, FileSpreadsheet, Tag, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
+import { ArrowLeft, Download, Printer, Plus, Search, Trash2, Upload, FileSpreadsheet, Tag, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 import {
   DEFAULT_MANUAL_LOT_MAP,
   exportReconciliationExcel,
@@ -199,6 +199,34 @@ export default function StockReconciliationPage() {
     <>
       <style>{`
         .sr-print-only { display: none; }
+        .sr-tabs {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-bottom: 14px;
+        }
+        .sr-tab {
+          background: rgba(16, 40, 32, 0.72);
+          color: #cbd5e1;
+          border: 1px solid rgba(52, 211, 153, 0.28);
+          border-radius: 8px;
+          padding: 7px 14px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+        .sr-tab:hover {
+          background: rgba(16, 185, 129, 0.16);
+          color: #ffffff;
+          border-color: rgba(52, 211, 153, 0.65);
+        }
+        .sr-tab.active {
+          background: #10b981;
+          color: #052e16;
+          border-color: #34d399;
+          font-weight: 700;
+        }
         .sr-label-card {
           background: #ffffff !important;
           color: #000000 !important;
@@ -325,11 +353,43 @@ export default function StockReconciliationPage() {
             position: static !important;
           }
           .sr-label-wrap {
-            max-width: 100% !important;
+            max-width: none !important;
+            width: 100% !important;
+            height: 190mm !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            box-sizing: border-box !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             page-break-after: avoid !important;
           }
+          .sr-label-wrap .sr-label-card {
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            border: 2.5px solid #000000 !important;
+          }
+          .sr-label-wrap .sr-label-head { padding: 12px 22px !important; }
+          .sr-label-wrap .sr-label-body {
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+            padding: 14px 28px !important;
+          }
+          .sr-label-wrap .sr-label-lot { font-size: 62px !important; }
+          .sr-label-wrap .sr-label-id { font-size: 40px !important; }
+          .sr-label-wrap .sr-label-name { font-size: 32px !important; margin: 10px 0 12px !important; }
+          .sr-label-wrap .sr-label-sap-row { font-size: 26px !important; padding: 10px 18px !important; margin: 8px 0 14px !important; }
+          .sr-label-wrap .sr-label-meta { font-size: 22px !important; line-height: 1.45 !important; }
+          .sr-label-wrap .sr-label-strong { font-size: 32px !important; margin-top: 8px !important; }
+          .sr-label-wrap .sr-label-comments { font-size: 21px !important; margin-top: 6px !important; }
+          .sr-label-wrap .sr-label-bottom { font-size: 19px !important; padding: 12px 22px 14px !important; }
+          .sr-label-wrap .sr-label-foot { font-size: 12px !important; padding: 6px 2px 0 !important; }
           .sr-print-table { width: 100%; border-collapse: collapse; font-size: 9px; color: #000; }
           .sr-print-table th, .sr-print-table td { border: 1px solid #333; padding: 4px 5px; text-align: left; }
           .sr-print-table th { background: #1f2937 !important; color: #fff !important; font-weight: 700; }
@@ -411,13 +471,13 @@ export default function StockReconciliationPage() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="pl-tabs" style={{ marginBottom: 14, flexWrap: "wrap" }}>
-          <button className={tab === "master" ? "active" : ""} onClick={() => setTab("master")}>Matching Master ({result.matched.length})</button>
-          <button className={tab === "combined" ? "active" : ""} onClick={() => setTab("combined")}>Combined Lots / P0 Map ({result.combinedBatches.length})</button>
-          <button className={tab === "unmatched_apm" ? "active" : ""} onClick={() => setTab("unmatched_apm")}>Unmatched APM ({result.unmatchedApm.length})</button>
-          <button className={tab === "unmatched_sap" ? "active" : ""} onClick={() => setTab("unmatched_sap")}>Unmatched SAP ({result.unmatchedSap.length})</button>
-          <button className={tab === "label" ? "active" : ""} onClick={() => setTab("label")}>Avg KG/Cone Label</button>
-          <button className={tab === "total_print" ? "active" : ""} onClick={() => setTab("total_print")}>Total Stock Report</button>
+        <div className="sr-tabs">
+          <button type="button" className={`sr-tab ${tab === "master" ? "active" : ""}`} onClick={() => setTab("master")}>Matching Master ({result.matched.length})</button>
+          <button type="button" className={`sr-tab ${tab === "combined" ? "active" : ""}`} onClick={() => setTab("combined")}>Combined Lots / P0 Map ({result.combinedBatches.length})</button>
+          <button type="button" className={`sr-tab ${tab === "unmatched_apm" ? "active" : ""}`} onClick={() => setTab("unmatched_apm")}>Unmatched APM ({result.unmatchedApm.length})</button>
+          <button type="button" className={`sr-tab ${tab === "unmatched_sap" ? "active" : ""}`} onClick={() => setTab("unmatched_sap")}>Unmatched SAP ({result.unmatchedSap.length})</button>
+          <button type="button" className={`sr-tab ${tab === "label" ? "active" : ""}`} onClick={() => setTab("label")}>Avg KG/Cone Label</button>
+          <button type="button" className={`sr-tab ${tab === "total_print" ? "active" : ""}`} onClick={() => setTab("total_print")}>Total Stock Report</button>
         </div>
 
         {/* TAB 1: MATCHING MASTER */}
@@ -593,6 +653,9 @@ export default function StockReconciliationPage() {
         {tab === "label" && (
           <div className="pl-card">
             <div className="pl-toolbar" style={{ marginBottom: 14 }}>
+              <button type="button" className="pl-btn small" onClick={() => setTab("master")}>
+                <ArrowLeft size={14} /> Back
+              </button>
               <select className="pl-select" value={selectedLot} onChange={e => setSelectedLot(e.target.value)} style={{ minWidth: 260 }}>
                 {result.matched.map(r => (
                   <option key={`${r.sl}-${r.apmLot}-${r.location}`} value={r.apmLot}>
@@ -623,6 +686,9 @@ export default function StockReconciliationPage() {
         {tab === "total_print" && (
           <div className="pl-card">
             <div className="pl-toolbar" style={{ marginBottom: 12 }}>
+              <button type="button" className="pl-btn small" onClick={() => setTab("master")}>
+                <ArrowLeft size={14} /> Back
+              </button>
               <h3 style={{ margin: 0 }}>Printable Lot-Wise Total Stock Report</h3>
               <span className="grow" />
               <button className="pl-btn primary small" onClick={() => triggerPrint("total")} disabled={!result.matched.length}>
