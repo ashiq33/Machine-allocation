@@ -36,6 +36,7 @@ const DAILY_NAV: NavItem[] = [
   { to: "/import", label: "Daily Excel Import", icon: FileSpreadsheet, roles: ["admin"] },
   { to: "/analytics", label: "Daily Analytics", icon: BarChart3, roles: ["admin", "boss"] },
   { to: "/stock", label: "Stock Overview", icon: Warehouse, roles: ["admin", "boss"] },
+  { to: "/stock-reconciliation", label: "APM-SAP Reconciliation", icon: FileSpreadsheet, roles: ALL },
   { to: "/history", label: "Daily Report History", icon: History, roles: ["admin", "boss"] }
 ];
 
