@@ -6,59 +6,62 @@ import {
   LayoutDashboard, ListChecks, LogOut, Menu, Settings, ShieldCheck, Upload, Warehouse
 } from "lucide-react";
 import type { Role } from "./types";
+import type { ModuleKey, UserPermissions } from "./lib/permissions";
+import { canFullModule, canViewModule } from "./lib/permissions";
 import { NoticeToast } from "./planning/ui";
 import { usePlan } from "./planning/PlanContext";
 
 type IconType = (props: { size?: number }) => ReactNode;
-interface NavItem { to: string; label: string; icon: IconType; roles: Role[]; end?: boolean; sub?: NavItem[] }
+interface NavItem { to: string; label: string; icon: IconType; module: ModuleKey; requireFull?: boolean; end?: boolean }
 
-const ALL: Role[] = ["admin", "boss", "user"];
-
-// Role-based menu. admin = everything, boss = view + edit allocation + reports, user = upload / process / change machines.
 const PLANNING_NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, roles: ALL, end: true },
-  { to: "/planning", label: "Production Planning", icon: CalendarRange, roles: ALL, end: true },
-  { to: "/orders", label: "Order Management", icon: FileSpreadsheet, roles: ALL },
-  { to: "/upload", label: "Order Upload", icon: Upload, roles: ["admin", "user"] },
-  { to: "/production-upload", label: "Production Upload", icon: FilePlus2, roles: ["admin", "user"] },
-  { to: "/planning/gantt", label: "Gantt Chart", icon: BarChart3, roles: ALL },
-  { to: "/machines", label: "Machine Allocation", icon: Cpu, roles: ALL },
-  { to: "/allocation", label: "Allocation Results", icon: ListChecks, roles: ALL },
-  { to: "/plan-reports", label: "Reports", icon: ClipboardList, roles: ["admin", "boss"] },
-  { to: "/plans", label: "Production History", icon: History, roles: ALL },
-  { to: "/data", label: "Excel Upload / Data Management", icon: Database, roles: ["admin", "user"] },
-  { to: "/settings", label: "Settings", icon: Settings, roles: ["admin"] }
+  { to: "/", label: "Dashboard", icon: LayoutDashboard, module: "dashboard", end: true },
+  { to: "/planning", label: "Production Planning", icon: CalendarRange, module: "planning", end: true },
+  { to: "/orders", label: "Order Management", icon: FileSpreadsheet, module: "orders" },
+  { to: "/upload", label: "Order Upload", icon: Upload, module: "uploads" },
+  { to: "/production-upload", label: "Production Upload", icon: FilePlus2, module: "uploads" },
+  { to: "/planning/gantt", label: "Gantt Chart", icon: BarChart3, module: "gantt" },
+  { to: "/machines", label: "Machine Allocation", icon: Cpu, module: "machines" },
+  { to: "/allocation", label: "Allocation Results", icon: ListChecks, module: "machines" },
+  { to: "/plan-reports", label: "Reports", icon: ClipboardList, module: "plan_reports" },
+  { to: "/plans", label: "Production History", icon: History, module: "plans" },
+  { to: "/data", label: "Excel Upload / Data Management", icon: Database, module: "uploads" },
+  { to: "/settings", label: "Settings", icon: Settings, module: "settings", requireFull: true }
 ];
 
 const DAILY_NAV: NavItem[] = [
-  { to: "/daily", label: "Daily Dashboard", icon: Activity, roles: ["admin", "boss"] },
-  { to: "/reports/new", label: "Create Daily Report", icon: FilePlus2, roles: ["admin"] },
-  { to: "/import", label: "Daily Excel Import", icon: FileSpreadsheet, roles: ["admin"] },
-  { to: "/analytics", label: "Daily Analytics", icon: BarChart3, roles: ["admin", "boss"] },
-  { to: "/stock", label: "Stock Overview", icon: Warehouse, roles: ["admin", "boss"] },
-  { to: "/stock-reconciliation", label: "APM-SAP Reconciliation", icon: FileSpreadsheet, roles: ALL },
-  { to: "/history", label: "Daily Report History", icon: History, roles: ["admin", "boss"] }
+  { to: "/daily", label: "Daily Dashboard", icon: Activity, module: "daily" },
+  { to: "/reports/new", label: "Create Daily Report", icon: FilePlus2, module: "daily_entry" },
+  { to: "/import", label: "Daily Excel Import", icon: FileSpreadsheet, module: "daily_entry" },
+  { to: "/analytics", label: "Daily Analytics", icon: BarChart3, module: "analytics" },
+  { to: "/stock", label: "Stock Overview", icon: Warehouse, module: "stock" },
+  { to: "/stock-reconciliation", label: "APM-SAP Reconciliation", icon: FileSpreadsheet, module: "stock_reconciliation" },
+  { to: "/history", label: "Daily Report History", icon: History, module: "daily" }
 ];
 
-function Item({ item, role, onNavigate }: { item: NavItem; role: Role; onNavigate: () => void }) {
-  if (!item.roles.includes(role)) return null;
-  return <>
-    <NavLink to={item.to} end={item.end ?? Boolean(item.sub)} onClick={onNavigate} title={item.label} className={({ isActive }) => `pl-link ${isActive ? "active" : ""}`}>
+function Item({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
+  return (
+    <NavLink to={item.to} end={item.end} onClick={onNavigate} title={item.label} className={({ isActive }) => `pl-link ${isActive ? "active" : ""}`}>
       <item.icon size={18} /><span className="pl-label">{item.label}</span>
     </NavLink>
-    {item.sub && <div className="pl-sub">{item.sub.map(s => <Item key={s.to} item={s} role={role} onNavigate={onNavigate} />)}</div>}
-  </>;
+  );
 }
 
-export function Shell({ children, role, setRole, onSignOut, userEmail }: { children: ReactNode; role: Role; setRole: (r: Role) => void; onSignOut: () => void; userEmail: string | null }) {
+export function Shell({
+  children, role, permissions, setRole, onSignOut, userEmail
+}: {
+  children: ReactNode; role: Role; permissions?: UserPermissions | null; setRole: (r: Role) => void; onSignOut: () => void; userEmail: string | null;
+}) {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem("wk-side-collapsed") === "1"; } catch { return false; } });
   const [mobile, setMobile] = useState(false);
   const { dirty, doc } = usePlan();
   const toggle = () => { const v = !collapsed; setCollapsed(v); try { localStorage.setItem("wk-side-collapsed", v ? "1" : "0"); } catch { /* ignore */ } };
   const close = () => setMobile(false);
+  const isAllowed = (i: NavItem) => i.requireFull ? canFullModule(role, permissions, i.module) : canViewModule(role, permissions, i.module);
+  const visiblePlanning = PLANNING_NAV.filter(isAllowed);
+  const visibleDaily = DAILY_NAV.filter(isAllowed);
   const roleName = role === "admin" ? "Administrator" : role === "boss" ? "Boss / Management" : "User";
   const previewMode = !import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY;
-  const showDaily = role !== "user";
   return <div className="pl-shell">
     <aside className={`pl-side ${collapsed ? "collapsed" : ""} ${mobile ? "mobile-open" : ""}`}>
       <div className="pl-brand">
@@ -67,9 +70,8 @@ export function Shell({ children, role, setRole, onSignOut, userEmail }: { child
         <button className="pl-collapse" onClick={toggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</button>
       </div>
       <nav className="pl-nav">
-        <div className="pl-group-title">PLANNING</div>
-        {PLANNING_NAV.map(i => <Item key={i.to} item={i} role={role} onNavigate={close} />)}
-        {showDaily && <><div className="pl-group-title">DAILY REPORTS</div>{DAILY_NAV.map(i => <Item key={i.to} item={i} role={role} onNavigate={close} />)}</>}
+        {visiblePlanning.length > 0 && <><div className="pl-group-title">PLANNING</div>{visiblePlanning.map(i => <Item key={i.to} item={i} onNavigate={close} />)}</>}
+        {visibleDaily.length > 0 && <><div className="pl-group-title">{visiblePlanning.length > 0 ? "DAILY REPORTS" : "YARN STOCK"}</div>{visibleDaily.map(i => <Item key={i.to} item={i} onNavigate={close} />)}</>}
       </nav>
       <div className="pl-user">
         <div className="pl-avatar">{(userEmail ?? roleName).slice(0, 1).toUpperCase()}</div>
