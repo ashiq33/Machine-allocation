@@ -27,7 +27,8 @@ export interface PlanSummaryRow {
 export interface Snapshot { id: string; label: string; savedAt: string; savedBy: string; data: { rows: SnapshotRow[] } }
 export interface SnapshotRow { po: string; machine: number | null; state: string; start: string | null; end: string | null; remaining: number; auto: number | null }
 
-export interface ProfileRow { id: string; email: string | null; full_name: string; role: "admin" | "boss" | "user" }
+import type { UserPermissions } from "../permissions";
+export interface ProfileRow { id: string; email: string | null; full_name: string; role: "admin" | "boss" | "user"; permissions?: UserPermissions | null }
 
 const LS_PLANS = "wk-planning-plans-v1";
 const LS_HISTORY = "wk-planning-history-v1";
@@ -457,8 +458,16 @@ export async function listSnapshots(planId: string): Promise<Snapshot[]> {
 
 export async function listProfiles(): Promise<ProfileRow[]> {
   if (!supabase) return [];
-  const { data, error } = await supabase.from("profiles").select("id,email,full_name,role").order("email", { ascending: true });
-  if (error) throw error;
+  const { data, error } = await supabase.from("profiles").select("id,email,full_name,role,permissions").order("email", { ascending: true });
+  if (error) {
+    // Graceful fallback if migration 007 hasn't added the permissions column yet
+    if (/permissions/i.test(error.message)) {
+      const fb = await supabase.from("profiles").select("id,email,full_name,role").order("email", { ascending: true });
+      if (fb.error) throw fb.error;
+      return (fb.data ?? []) as ProfileRow[];
+    }
+    throw error;
+  }
   return (data ?? []) as ProfileRow[];
 }
 
@@ -466,6 +475,66 @@ export async function updateProfileRole(id: string, role: "admin" | "boss" | "us
   if (!supabase) return;
   const { error } = await supabase.from("profiles").update({ role }).eq("id", id);
   if (error) throw error;
+}
+
+export async function adminUpdateUserPermissions(
+  id: string,
+  role: "admin" | "boss" | "user",
+  permissions: UserPermissions
+): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { error } = await supabase.rpc("admin_update_user_permissions", {
+    p_user_id: id,
+    p_role: role,
+    p_permissions: permissions
+  });
+  if (error) {
+    if (/admin_update_user_permissions/i.test(error.message) && /does not exist|Could not find/i.test(error.message)) {
+      throw new Error("Run supabase/migrations/007_admin_users_and_viewer_role.sql in the Supabase SQL Editor first.");
+    }
+    throw new Error(error.message);
+  }
+}
+
+export async function adminCreateUser(
+  email: string,
+  password: string,
+  fullName: string,
+  role: "admin" | "boss" | "user",
+  permissions: UserPermissions
+): Promise<ProfileRow> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { data, error } = await supabase.rpc("admin_create_user", {
+    p_email: email.trim().toLowerCase(),
+    p_password: password,
+    p_full_name: fullName.trim(),
+    p_role: role,
+    p_permissions: permissions
+  });
+  if (error) {
+    if (/admin_create_user/i.test(error.message) && /does not exist|Could not find/i.test(error.message)) {
+      throw new Error("The admin_create_user database function is missing. Run supabase/migrations/007_admin_users_and_viewer_role.sql in the Supabase SQL Editor first.");
+    }
+    throw new Error(error.message);
+  }
+  return data as ProfileRow;
+}
+
+export async function adminUpdateUserPassword(id: string, newPassword: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { error } = await supabase.rpc("admin_update_user_password", {
+    p_user_id: id,
+    p_new_password: newPassword
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function adminDeleteUser(id: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { error } = await supabase.rpc("admin_delete_user", {
+    p_user_id: id
+  });
+  if (error) throw new Error(error.message);
 }
 
 export type { RawOrderRow };
