@@ -578,6 +578,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
 
         {/* KPI Cards */}
         {!isLabelOnly && (
+        <>
         <div className="pl-kpis" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", marginBottom: 16 }}>
           <Kpi label="Total APM Stock (KG)" value={fmt2(s.totalApmKg)} sub={`${n0(s.uniqueApmLots)} unique lots`} tone="good" />
           <Kpi label="Total SAP Stock (KG)" value={fmt2(s.totalSapKg)} sub={`${n0(s.totalSapRows)} active rows`} />
@@ -620,6 +621,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
           <button type="button" className={`sr-tab ${tab === "total_print" ? "active" : ""}`} onClick={() => setTab("total_print")}>Total Stock Report</button>
           <button type="button" className={`sr-tab ${tab === "archives" ? "active" : ""}`} onClick={() => setTab("archives")}><Archive size={13} style={{ marginRight: 5, verticalAlign: -2 }} />Monthly / Yearly ({snapshots.length})</button>
         </div>
+        </>
         )}
 
         {/* TAB 1: MATCHING MASTER */}
