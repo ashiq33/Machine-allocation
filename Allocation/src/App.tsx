@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { Shell, PageTitle, StatCard } from "./components";
 import type { Report, ReportInput, Role } from "./types";
+import type { ModuleKey, UserPermissions } from "./lib/permissions";
+import { canFullModule, canViewModule, firstAllowedRoute } from "./lib/permissions";
 import { emptyReport } from "./types";
 import { achievement, dateLabel, number, percent } from "./lib/format";
 import { getReports, saveReport } from "./lib/store";
@@ -334,13 +336,15 @@ function RestrictedPage({role}:{role:Role}) {
   </div>;
 }
 
-function RoleGuard({role,allowed,children}:{role:Role;allowed:Role[];children:ReactNode}) {
-  if(!allowed.includes(role)) return <Navigate to="/restricted" replace/>;
+function PermGuard({role,permissions,module,requireFull,children}:{role:Role;permissions:UserPermissions|null;module:ModuleKey;requireFull?:boolean;children:ReactNode}) {
+  const ok = requireFull ? canFullModule(role, permissions, module) : canViewModule(role, permissions, module);
+  if(!ok) return <Navigate to={firstAllowedRoute(role, permissions)} replace/>;
   return <>{children}</>;
 }
 
 export default function App() {
   const [role,setRole]=useState<Role>("user");
+  const [permissions,setPermissions]=useState<UserPermissions|null>(null);
   const [authenticated,setAuthenticated]=useState(!isSupabaseConfigured);
   const [authLoading,setAuthLoading]=useState(isSupabaseConfigured);
   const [authError,setAuthError]=useState("");
@@ -350,7 +354,7 @@ export default function App() {
   const navigate=useNavigate();
   const location=useLocation();
   const {reports,loading,error,refresh,setReports}=useReports(
-    authenticated && !authLoading && role!=="user",
+    authenticated && !authLoading && (canViewModule(role, permissions, "daily") || canViewModule(role, permissions, "analytics") || canViewModule(role, permissions, "stock")),
     location.key,
     location.pathname,
     location.search
@@ -358,22 +362,31 @@ export default function App() {
 
   const loadProfileRole=useCallback(async(userId:string,email?:string|null)=>{
     if(!supabase) return;
-    const {data,error:profileError}=await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id",userId)
-      .maybeSingle();
+    let data: { role?: string; permissions?: UserPermissions | null } | null = null;
+    let profileError: { message: string } | null = null;
+    const res = await supabase.from("profiles").select("role,permissions").eq("id",userId).maybeSingle();
+    if (res.error && /permissions/i.test(res.error.message)) {
+      const fb = await supabase.from("profiles").select("role").eq("id",userId).maybeSingle();
+      data = fb.data as { role?: string } | null;
+      profileError = fb.error;
+    } else {
+      data = res.data as { role?: string; permissions?: UserPermissions | null } | null;
+      profileError = res.error;
+    }
     if(profileError) {
       setRole("user");
+      setPermissions(null);
       setAuthError(`Could not load your account role: ${profileError.message}`);
       return;
     }
     const actualRole=data?.role;
     if(actualRole==="admin" || actualRole==="boss" || actualRole==="user") {
       setRole(actualRole);
+      setPermissions((data?.permissions && typeof data.permissions === "object") ? data.permissions : null);
       setAuthError("");
     } else {
       setRole("user");
+      setPermissions(null);
       setAuthError("Your account has no valid application role. Ask an administrator to set profiles.role to admin, boss, or user.");
     }
     setUserEmail(email ?? null);
@@ -446,6 +459,7 @@ export default function App() {
       try{sessionStorage.removeItem("wk-draft-v2");}catch{/* ignore */}
       setAuthenticated(false);
       setRole("user");
+      setPermissions(null);
       setUserEmail(null);setUserId("");
       setReports([]);
       setAuthError("");
@@ -458,34 +472,34 @@ export default function App() {
   if(!authenticated)return <Login onDemoLogin={()=>{setRole("admin");setAuthenticated(true);navigate("/",{replace:true});}}/>;
 
   return <PlanProvider role={role} userId={userId} userEmail={userEmail} enabled={authenticated&&!authLoading}>
-  <Shell role={role} setRole={r=>{if(!isSupabaseConfigured)setRole(r);}} onSignOut={handleSignOut} userEmail={userEmail}>
+  <Shell role={role} permissions={permissions} setRole={r=>{if(!isSupabaseConfigured)setRole(r);}} onSignOut={handleSignOut} userEmail={userEmail}>
     {authError&&<div className="notice notice-warning">{authError}</div>}
     {error&&role!=="user"&&<div className="notice notice-warning">{error}</div>}
     <Routes>
-      <Route path="/" element={<DashboardPage/>}/>
-      <Route path="/planning" element={<PlanningPage/>}/>
-      <Route path="/planning/gantt" element={<GanttPage/>}/>
-      <Route path="/orders" element={<OrdersPage/>}/>
-      <Route path="/machines" element={<MachinesPage/>}/>
-      <Route path="/upload" element={<RoleGuard role={role} allowed={["admin","user"]}><UploadPage/></RoleGuard>}/>
-      <Route path="/production-upload" element={<RoleGuard role={role} allowed={["admin","user"]}><ProductionUploadPage/></RoleGuard>}/>
-      <Route path="/allocation" element={<AllocationPage/>}/>
-      <Route path="/plans" element={<PlanHistoryPage/>}/>
-      <Route path="/plan-reports" element={<RoleGuard role={role} allowed={["admin","boss"]}><PlanReportsPage/></RoleGuard>}/>
-      <Route path="/data" element={<RoleGuard role={role} allowed={["admin","user"]}><DataPage/></RoleGuard>}/>
-      <Route path="/settings" element={<RoleGuard role={role} allowed={["admin"]}><PlanSettings legacy={<SettingsPage/>}/></RoleGuard>}/>
-      <Route path="/daily" element={<RoleGuard role={role} allowed={["admin","boss"]}><Dashboard reports={reports} loading={loading} role={role}/></RoleGuard>}/>
-      <Route path="/import" element={<RoleGuard role={role} allowed={["admin"]}><ExcelImport role={role} onImported={onSaved=>setReports(old=>[onSaved,...old.filter(x=>x.reportingDate!==onSaved.reportingDate)])}/></RoleGuard>}/>
-      <Route path="/reports/new" element={<RoleGuard role={role} allowed={["admin"]}><ReportEditor role={role} onSaved={r=>{setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)]);navigate(`/reports/${r.id}`);}}/></RoleGuard>}/>
-      <Route path="/reports/:id/edit" element={<RoleGuard role={role} allowed={["admin"]}><EditRoute reports={reports} role={role} onSaved={r=>setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)])}/></RoleGuard>}/>
-      <Route path="/reports/:id" element={<RoleGuard role={role} allowed={["admin","boss"]}><ReportDetail reports={reports} role={role} onRefresh={()=>void refresh()} onSaved={r=>setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)])}/></RoleGuard>}/>
-      <Route path="/history" element={<RoleGuard role={role} allowed={["admin","boss"]}><HistoryPage reports={reports}/></RoleGuard>}/>
-      <Route path="/analytics" element={<RoleGuard role={role} allowed={["admin","boss"]}><Analytics key={location.key} reports={reports}/></RoleGuard>}/>
-      <Route path="/stock" element={<RoleGuard role={role} allowed={["admin","boss"]}><StockPage reports={reports}/></RoleGuard>}/>
-      <Route path="/stock-reconciliation" element={<RoleGuard role={role} allowed={["admin","boss","user"]}><StockReconciliationPage/></RoleGuard>}/>
+      <Route path="/" element={<PermGuard role={role} permissions={permissions} module="dashboard"><DashboardPage/></PermGuard>}/>
+      <Route path="/planning" element={<PermGuard role={role} permissions={permissions} module="planning"><PlanningPage/></PermGuard>}/>
+      <Route path="/planning/gantt" element={<PermGuard role={role} permissions={permissions} module="gantt"><GanttPage/></PermGuard>}/>
+      <Route path="/orders" element={<PermGuard role={role} permissions={permissions} module="orders"><OrdersPage/></PermGuard>}/>
+      <Route path="/machines" element={<PermGuard role={role} permissions={permissions} module="machines"><MachinesPage/></PermGuard>}/>
+      <Route path="/upload" element={<PermGuard role={role} permissions={permissions} module="uploads"><UploadPage/></PermGuard>}/>
+      <Route path="/production-upload" element={<PermGuard role={role} permissions={permissions} module="uploads"><ProductionUploadPage/></PermGuard>}/>
+      <Route path="/allocation" element={<PermGuard role={role} permissions={permissions} module="machines"><AllocationPage/></PermGuard>}/>
+      <Route path="/plans" element={<PermGuard role={role} permissions={permissions} module="plans"><PlanHistoryPage/></PermGuard>}/>
+      <Route path="/plan-reports" element={<PermGuard role={role} permissions={permissions} module="plan_reports"><PlanReportsPage/></PermGuard>}/>
+      <Route path="/data" element={<PermGuard role={role} permissions={permissions} module="uploads"><DataPage/></PermGuard>}/>
+      <Route path="/settings" element={<PermGuard role={role} permissions={permissions} module="settings" requireFull><PlanSettings legacy={<SettingsPage/>}/></PermGuard>}/>
+      <Route path="/daily" element={<PermGuard role={role} permissions={permissions} module="daily"><Dashboard reports={reports} loading={loading} role={role}/></PermGuard>}/>
+      <Route path="/import" element={<PermGuard role={role} permissions={permissions} module="daily_entry" requireFull><ExcelImport role={role} onImported={onSaved=>setReports(old=>[onSaved,...old.filter(x=>x.reportingDate!==onSaved.reportingDate)])}/></PermGuard>}/>
+      <Route path="/reports/new" element={<PermGuard role={role} permissions={permissions} module="daily_entry" requireFull><ReportEditor role={role} onSaved={r=>{setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)]);navigate(`/reports/${r.id}`);}}/></PermGuard>}/>
+      <Route path="/reports/:id/edit" element={<PermGuard role={role} permissions={permissions} module="daily_entry" requireFull><EditRoute reports={reports} role={role} onSaved={r=>setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)])}/></PermGuard>}/>
+      <Route path="/reports/:id" element={<PermGuard role={role} permissions={permissions} module="daily"><ReportDetail reports={reports} role={role} onRefresh={()=>void refresh()} onSaved={r=>setReports(old=>[r,...old.filter(x=>x.reportingDate!==r.reportingDate)])}/></PermGuard>}/>
+      <Route path="/history" element={<PermGuard role={role} permissions={permissions} module="daily"><HistoryPage reports={reports}/></PermGuard>}/>
+      <Route path="/analytics" element={<PermGuard role={role} permissions={permissions} module="analytics"><Analytics key={location.key} reports={reports}/></PermGuard>}/>
+      <Route path="/stock" element={<PermGuard role={role} permissions={permissions} module="stock"><StockPage reports={reports}/></PermGuard>}/>
+      <Route path="/stock-reconciliation" element={<PermGuard role={role} permissions={permissions} module="stock_reconciliation"><StockReconciliationPage canFullAccess={canFullModule(role, permissions, "stock_reconciliation")}/></PermGuard>}/>
       <Route path="/restricted" element={<RestrictedPage role={role}/>}/>
-      <Route path="/login" element={<Navigate to="/" replace/>}/>
-      <Route path="*" element={<Navigate to="/" replace/>}/>
+      <Route path="/login" element={<Navigate to={firstAllowedRoute(role, permissions)} replace/>}/>
+      <Route path="*" element={<Navigate to={firstAllowedRoute(role, permissions)} replace/>}/>
     </Routes>
   </Shell>
   </PlanProvider>;
