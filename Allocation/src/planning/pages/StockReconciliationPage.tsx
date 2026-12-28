@@ -40,6 +40,8 @@ const fmt3 = (v: number | null | undefined) =>
 
 type Tab = "master" | "combined" | "unmatched_apm" | "unmatched_sap" | "label" | "total_print" | "archives";
 
+const rowKeyOf = (r: MatchedRow) => `${r.sl}__${r.apmLot}__${r.location}__${r.invoice}`;
+
 export default function StockReconciliationPage({ canFullAccess }: { canFullAccess?: boolean } = {}) {
   const { who, role } = usePlan();
   const isLabelOnly = typeof canFullAccess === "boolean" ? !canFullAccess : role === "user";
@@ -59,7 +61,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [printMode, setPrintMode] = useState<"none" | "label" | "total">("none");
-  const [selectedLot, setSelectedLot] = useState<string>("");
+  const [selectedRowKey, setSelectedRowKey] = useState<string>("");
   const [newMap, setNewMap] = useState<ManualLotMapRow>({ apmLot: "", sapBatch: "", sapMaterialCode: "", note: "" });
   const [labelDisplay, setLabelDisplay] = useState<"avg" | "apm" | "both">("avg");
   const [showConeFormula, setShowConeFormula] = useState(true);
@@ -86,7 +88,6 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
       setManualMap(data.manualMap.length ? data.manualMap : DEFAULT_MANUAL_LOT_MAP);
       setSource(data.source);
       setSnapshots(snaps);
-      if (!selectedLot && data.apm.length > 0) setSelectedLot(data.apm[0].yarnLot);
     } finally {
       setLoading(false);
     }
@@ -133,12 +134,22 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
 
   const activeLabelRow: MatchedRow | null = useMemo(() => {
     if (!labelOptions.length) return null;
-    if (selectedLot) {
-      const hit = labelOptions.find(r => r.apmLot === selectedLot);
+    if (selectedRowKey) {
+      const hit = labelOptions.find(r => rowKeyOf(r) === selectedRowKey);
       if (hit) return hit;
     }
     return labelOptions[0] ?? null;
-  }, [labelOptions, selectedLot]);
+  }, [labelOptions, selectedRowKey]);
+
+  const siblingLotRows: MatchedRow[] = useMemo(() => {
+    if (!activeLabelRow) return [];
+    const lot = String(activeLabelRow.apmLot ?? "").trim();
+    const batch = String(activeLabelRow.sapBatch ?? "").trim();
+    return result.matched.filter(r =>
+      (lot && String(r.apmLot ?? "").trim() === lot) ||
+      (batch && String(r.sapBatch ?? "").trim() === batch)
+    );
+  }, [result.matched, activeLabelRow]);
 
   const handleUpload = async (file: File, forceKind?: "apm" | "sap" | "ref") => {
     setBusy(true);
@@ -158,7 +169,6 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
       setSap(nextSap);
       setRefRows(nextRef);
       setManualMap(nextMap);
-      if (nextApm.length > 0 && !selectedLot) setSelectedLot(nextApm[0].yarnLot);
 
       const savedTo = await saveReconSnapshot(
         forceKind ?? "template",
@@ -213,7 +223,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
       setApm([]);
       setSap([]);
       setRefRows([]);
-      setSelectedLot("");
+      setSelectedRowKey("");
       setNotice({
         kind: "success",
         text: `Cleared all imported APM, SAP, and Reference stock data (${target === "supabase" ? "deleted from Supabase database & browser" : "cleared from browser storage"}). Ready to upload new data.`,
@@ -278,7 +288,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
       setSap(payload.sap);
       setRefRows(payload.ref);
       setManualMap(payload.manualMap.length ? payload.manualMap : DEFAULT_MANUAL_LOT_MAP);
-      if (payload.apm.length > 0) setSelectedLot(payload.apm[0].yarnLot);
+      setSelectedRowKey("");
       setTab("master");
       setNotice({ kind: "success", text: `Loaded ${meta.periodType} snapshot "${meta.label}" (${meta.periodKey}) into view.` });
     } finally {
@@ -293,8 +303,8 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
     setNotice({ kind: "info", text: `Deleted snapshot "${meta.label}".` });
   };
 
-  const triggerPrint = (mode: "label" | "total", lot?: string) => {
-    if (lot) setSelectedLot(lot);
+  const triggerPrint = (mode: "label" | "total", rowKey?: string) => {
+    if (rowKey) setSelectedRowKey(rowKey);
     setPrintMode(mode);
     setTimeout(() => {
       window.print();
@@ -679,7 +689,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
                       <td><span className="pl-pill grey" style={{ fontSize: 10.5 }}>{r.matchMethod}</span></td>
                       <td>{statusPill(r.status)}</td>
                       <td>
-                        <button className="pl-btn small" title="Preview / Print Lot Label" onClick={() => { setSelectedLot(r.apmLot); setTab("label"); }}>
+                        <button className="pl-btn small" title="Preview / Print Lot Label" onClick={() => { setSelectedRowKey(rowKeyOf(r)); setTab("label"); }}>
                           <Tag size={12} /> Label
                         </button>
                       </td>
@@ -819,7 +829,7 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
                           r.yarnId, r.yarnName, r.supplierLot, r.supplierName, r.location,
                         ].some(v => String(v ?? "").toLowerCase().includes(term))
                       );
-                      if (first) setSelectedLot(first.apmLot);
+                      if (first) setSelectedRowKey(rowKeyOf(first));
                     }
                   }}
                 />
@@ -834,10 +844,10 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
                   </button>
                 )}
               </div>
-              <select className="pl-select" value={activeLabelRow?.apmLot ?? ""} onChange={e => setSelectedLot(e.target.value)} style={{ minWidth: 240 }}>
+              <select className="pl-select" value={activeLabelRow ? rowKeyOf(activeLabelRow) : ""} onChange={e => setSelectedRowKey(e.target.value)} style={{ minWidth: 260 }}>
                 {labelOptions.map(r => (
-                  <option key={`${r.sl}-${r.apmLot}-${r.location}`} value={r.apmLot}>
-                    Lot {r.apmLot} · ID {r.yarnId} · {r.sapBatch} · {r.invoice} ({r.location})
+                  <option key={rowKeyOf(r)} value={rowKeyOf(r)}>
+                    Lot {r.apmLot} · ID {r.yarnId} · {r.sapBatch} · {r.invoice} ({r.location}) — {fmt2(r.apmStockKg)} KG
                   </option>
                 ))}
                 {labelOptions.length === 0 && <option value="">No matching lot</option>}
@@ -863,6 +873,27 @@ export default function StockReconciliationPage({ canFullAccess }: { canFullAcce
                 <Printer size={14} /> Print Lot Label
               </button>
             </div>
+            {activeLabelRow && siblingLotRows.length > 1 && (
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12, padding: "8px 12px", borderRadius: 8, border: "1px solid rgba(56, 189, 248, 0.35)", background: "rgba(56, 189, 248, 0.08)" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: "#bae6fd" }}>
+                  This Lot / Batch has {siblingLotRows.length} entries — choose which one to print:
+                </span>
+                {siblingLotRows.map(r => {
+                  const key = rowKeyOf(r);
+                  const isActive = activeLabelRow ? rowKeyOf(activeLabelRow) === key : false;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`pl-btn small ${isActive ? "primary" : ""}`}
+                      onClick={() => setSelectedRowKey(key)}
+                    >
+                      Lot {r.apmLot} · {r.location || "N/A"} ({fmt2(r.apmStockKg)} KG)
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {activeLabelRow ? (
               <ApmLotLabelCard row={activeLabelRow} labelDisplay={labelDisplay} showConeFormula={showConeFormula} printStamp={printStamp} />
             ) : (
