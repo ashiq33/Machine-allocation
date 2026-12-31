@@ -3,6 +3,15 @@ import { usePlan } from "../PlanContext";
 import { ChangeBar, FlagPill, GaugePill, Kpi, Meter, MachineSelect, PlanGate, PlanHeader, Title, dshort, loadTone, n0, n1, pct } from "../ui";
 import type { OrderResult } from "../../lib/planning/types";
 
+
+function shortDesc(desc: string | null | undefined): string {
+  const s = String(desc ?? "").trim();
+  if (!s) return "";
+  const m = s.match(/^(.*?)\s+\d+BAR\b/i);
+  if (m && m[1].trim()) return m[1].trim();
+  return s.split(/\s+/).slice(0, 3).join(" ");
+}
+
 export default function MachinesPage() {
   return <PlanGate>{(doc, comp) => <Inner doc={doc} comp={comp} />}</PlanGate>;
 }
@@ -81,7 +90,7 @@ function Inner({ doc, comp }: { doc: NonNullable<ReturnType<typeof usePlan>["doc
           <div className="pl-mini-list">
             {orders.length === 0 && <div style={{ color: "#78857f" }}>No orders assigned</div>}
             {orders.map(r => <div key={r.poNumber} style={{ alignItems: "center", background: r.lockedMachine !== null ? "#FFFBEB" : undefined }}>
-              <span style={{ minWidth: 0 }}><b>{r.seqOnMachine}. {r.poNumber}</b>{r.ko !== "" && <small style={{ color: "#78857f" }}> KO {r.ko}</small>}<br /><small style={{ color: "#78857f" }}>{n0(r.remainingQty)} m, {n1(r.runHours)} h, {n0(r.dailyCapacityM)} m/day, {dshort(r.startDate)}-{dshort(r.endDate)}{r.status === "In progress" ? " (in progress)" : ""}{r.lockedMachine !== null ? " - locked" : ""}</small></span>
+              <span style={{ minWidth: 0 }}><b>{r.seqOnMachine}. {r.poNumber}</b>{r.ko !== "" && <small style={{ color: "#78857f" }}> KO {r.ko}</small>}{shortDesc(r.description) && <><br /><small style={{ color: "#94a3b8", fontWeight: 600 }} title={r.description}>{shortDesc(r.description)}</small></>}<br /><small style={{ color: "#78857f" }}>{n0(r.remainingQty)} m, {n1(r.runHours)} h, {n0(r.dailyCapacityM)} m/day, {dshort(r.startDate)}-{dshort(r.endDate)}{r.status === "In progress" ? " (in progress)" : ""}{r.lockedMachine !== null ? " - locked" : ""}</small></span>
               <span style={{ display: "flex", gap: 4, alignItems: "center", flex: "none" }}>
                 <button className="pl-btn small" style={{ padding: "2px 6px" }} disabled={!canChangeMachines} title="Run earlier" onClick={() => reorder(r.poNumber, -1)}>^</button>
                 <button className="pl-btn small" style={{ padding: "2px 6px" }} disabled={!canChangeMachines} title="Run later" onClick={() => reorder(r.poNumber, 1)}>v</button>
